@@ -81,6 +81,21 @@ $('btnLocate').onclick = () => {
 };
 map.on('dragstart', ()=>{ if(follow){ follow=false; $('btnLocate').classList.remove('on'); } });
 
+// ---------- simgeler (beyaz çizgili küçük resimler) ----------
+const ICONS = {
+  kamp:'<path d="M12 4 3 20h18L12 4z"/><path d="M12 20l-3-6h6l-3 6"/><path d="M10.5 4 12 1.5 13.5 4"/>',
+  restoran:'<path d="M7 2v8a2 2 0 0 0 2 2v10M5 2v6M9 2v6M5 8h4"/><path d="M17 22V2c-2 1-3 4-3 7v4h3"/>',
+  tarih:'<path d="M3 9 12 3l9 6H3z"/><path d="M5 9v9M9.5 9v9M14.5 9v9M19 9v9M3 21h18M4 18h16"/>',
+  gorulecek:'<path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.5" r="3.6"/>',
+  otel:'<path d="M2 18V6M2 14h20v4M22 14v-3a3 3 0 0 0-3-3h-8v6"/><circle cx="6.5" cy="10.5" r="2"/>',
+  su:'<path d="M12 2.5S5.5 10 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10 12 2.5 12 2.5z"/>',
+  arac:'<path d="M3 16v-4l2.5-5h13L21 12v4H3z"/><path d="M3 12h18"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+  tehlike:'<path d="M12 3 2 20h20L12 3z"/><path d="M12 9v5M12 17v.5"/>',
+  diger:'<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/>'
+};
+const svgIc = (k, sz=18) => `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]||ICONS.diger}</svg>`;
+const poiIcon = (k, renk) => L.divIcon({className:'', html:`<div class="poi-ic" style="background:${renk}">${svgIc(k,17)}</div>`, iconSize:[30,30], iconAnchor:[15,15], popupAnchor:[0,-14]});
+
 // ---------- yerler (OpenStreetMap / Overpass) ----------
 const CATS = [
   {id:'kamp', ad:'Kamp alanı', renk:'#2e7d32', q:['nwr["tourism"~"^(camp_site|caravan_site)$"]']},
@@ -94,7 +109,7 @@ let catOn = load('cats', ['kamp','tarih','gorulecek']);
 const catLayers = {}; CATS.forEach(c => catLayers[c.id] = L.layerGroup().addTo(map));
 function renderChips(){
   $('chips').innerHTML = '<button class="chip search" id="chipSearch">Bu bölgede ara</button>' +
-    CATS.map(c=>`<button class="chip ${catOn.includes(c.id)?'on':''}" data-c="${c.id}"><i style="background:${c.renk}"></i>${c.ad}</button>`).join('');
+    CATS.map(c=>`<button class="chip ${catOn.includes(c.id)?'on':''}" data-c="${c.id}"><i style="background:${c.renk}">${svgIc(c.id,13)}</i>${c.ad}</button>`).join('');
 }
 renderChips();
 $('chips').addEventListener('click', e => {
@@ -140,8 +155,8 @@ async function searchPlaces(){
     const c = act.find(c => matches(c.id, t)); if(!c) return;
     const name = t['name:tr'] || t.name || c.ad;
     const extra = [t.description, t.opening_hours && ('Açık: '+t.opening_hours), t.phone && ('Tel: '+t.phone), t.website, t.fee==='no'&&'Ücretsiz', t.drinking_water==='yes'&&'İçme suyu var', t.toilets==='yes'&&'Tuvalet var'].filter(Boolean).map(esc).join('<br>');
-    L.circleMarker(ll, {radius:8, color:'#fff', weight:2, fillColor:c.renk, fillOpacity:1}).bindPopup(
-      `<b>${esc(name)}</b><br><small>${esc(c.ad)}</small>${extra?'<br>'+extra:''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Yol tarifi</a><button data-save="${ll[0]},${ll[1]}" data-name="${esc(name)}">İşaretlerime ekle</button></div>`
+    L.marker(ll, {icon:poiIcon(c.id, c.renk)}).bindPopup(
+      `<b>${esc(name)}</b><br><small>${esc(c.ad)}</small>${extra?'<br>'+extra:''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Yol tarifi</a><button data-save="${ll[0]},${ll[1]}" data-name="${esc(name)}" data-tip="${({kamp:'kamp',restoran:'yemek',otel:'otel',tarih:'tarih',su:'su'})[c.id]||'yer'}">İşaretlerime ekle</button></div>`
     ).addTo(catLayers[c.id]); n++;
   });
   toast(n ? n+' yer bulundu' : 'Bu bölgede kayıtlı yer bulunamadı');
@@ -158,14 +173,14 @@ function matches(id, t){
 }
 map.on('popupopen', e => {
   const btn = e.popup.getElement().querySelector('[data-save]'); if(!btn) return;
-  btn.onclick = () => { const [la,lo]=btn.dataset.save.split(',').map(Number); addPin([la,lo], btn.dataset.name, '', 'yer'); map.closePopup(); toast('İşaretlerinize eklendi'); };
+  btn.onclick = () => { const [la,lo]=btn.dataset.save.split(',').map(Number); addPin([la,lo], btn.dataset.name, '', btn.dataset.tip||'yer'); map.closePopup(); toast('İşaretlerinize eklendi'); };
 });
 
 // ---------- işaretlerim ----------
-const PIN_TYPES = {kamp:['Kamp yeri','#2e7d32'], yer:['Güzel yer','#6a1b9a'], su:['Su kaynağı','#0288d1'], yemek:['Yemek','#c62828'], arac:['Aracım','#37474f'], tehlike:['Tehlike','#e8742a'], diger:['Diğer','#795548']};
+const PIN_TYPES = {kamp:['Kamp yeri','#2e7d32','kamp'], yemek:['Restoran / yemek','#c62828','restoran'], otel:['Otel / konaklama','#1565c0','otel'], tarih:['Tarihi yer','#8d4e2a','tarih'], yer:['Güzel yer','#6a1b9a','gorulecek'], su:['Su kaynağı','#0288d1','su'], arac:['Aracım','#37474f','arac'], tehlike:['Tehlike','#e8742a','tehlike'], diger:['Diğer','#795548','diger']};
 let pins = load('pins', []);
 const pinLayer = L.layerGroup().addTo(map);
-function pinIcon(t){ const c=(PIN_TYPES[t]||PIN_TYPES.diger)[1]; return L.divIcon({className:'', html:`<div class="pin-ic" style="background:${c}"></div>`, iconSize:[26,26], iconAnchor:[13,30], popupAnchor:[0,-28]}); }
+function pinIcon(t){ const P=PIN_TYPES[t]||PIN_TYPES.diger; return L.divIcon({className:'', html:`<div class="pin-ic" style="background:${P[1]}"><span>${svgIc(P[2],18)}</span></div>`, iconSize:[34,34], iconAnchor:[17,40], popupAnchor:[0,-36]}); }
 function drawPins(){
   pinLayer.clearLayers();
   pins.forEach(p => L.marker(p.ll, {icon:pinIcon(p.tip)}).bindPopup(`<b>${esc(p.ad)}</b><br><small>${esc((PIN_TYPES[p.tip]||PIN_TYPES.diger)[0])} · ${fmtDate(p.t)}</small>${p.not?'<br>'+esc(p.not):''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${p.ll[0]},${p.ll[1]}" target="_blank" rel="noopener">Yol tarifi</a></div>`).addTo(pinLayer));
@@ -184,12 +199,12 @@ $('btnPin').onclick = () => {
   }
 };
 function pinForm(ll){
-  modal('Yeni işaret', `<input type="text" id="fAd" placeholder="Ad (ör. Göl kenarı kamp)" maxlength="60"><select id="fTip">${Object.entries(PIN_TYPES).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')}</select><textarea id="fNot" placeholder="Not (isteğe bağlı)"></textarea><p class="muted">${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}</p>`,
+  modal('Yeni işaret', `<input type="text" id="fAd" placeholder="Ad (ör. Göl kenarı kamp)" maxlength="60"><div class="tipgrid" id="fTipG">${Object.entries(PIN_TYPES).map(([k,v],i)=>`<button type="button" class="tipb ${i?'':'on'}" data-tip="${k}"><i style="background:${v[1]}">${svgIc(v[2],20)}</i>${v[0]}</button>`).join('')}</div><input type="hidden" id="fTip" value="kamp"><textarea id="fNot" placeholder="Not (isteğe bağlı)"></textarea><p class="muted">${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}</p>`,
     [['Vazgeç'], ['Kaydet','green', ()=>{ addPin(ll, $('fAd').value.trim(), $('fNot').value.trim(), $('fTip').value); toast('İşaret kaydedildi'); }]]);
-  setTimeout(()=>$('fAd').focus(), 100);
+  $('fTipG').onclick = e => { const b=e.target.closest('[data-tip]'); if(!b) return; $('fTipG').querySelectorAll('.tipb').forEach(x=>x.classList.toggle('on',x===b)); $('fTip').value=b.dataset.tip; };
 }
 function renderPins(){
-  $('pinList').innerHTML = pins.length ? pins.map(p=>`<li><div class="t">${esc(p.ad)}</div><div class="s">${esc((PIN_TYPES[p.tip]||PIN_TYPES.diger)[0])} · ${fmtDate(p.t)}${me?' · '+fmtD(dist(me,p.ll))+' uzakta':''}</div>${p.not?`<div>${esc(p.not)}</div>`:''}<div class="a"><button class="small" data-go="${p.id}">Haritada göster</button><button class="small" data-del="${p.id}">Sil</button></div></li>`).join('') : '<li class="muted">Henüz işaret yok. Haritada "+ İşaret" düğmesine basın.</li>';
+  $('pinList').innerHTML = pins.length ? pins.map(p=>`<li><div class="t"><i class="li-ic" style="background:${(PIN_TYPES[p.tip]||PIN_TYPES.diger)[1]}">${svgIc((PIN_TYPES[p.tip]||PIN_TYPES.diger)[2],15)}</i>${esc(p.ad)}</div><div class="s">${esc((PIN_TYPES[p.tip]||PIN_TYPES.diger)[0])} · ${fmtDate(p.t)}${me?' · '+fmtD(dist(me,p.ll))+' uzakta':''}</div>${p.not?`<div>${esc(p.not)}</div>`:''}<div class="a"><button class="small" data-go="${p.id}">Haritada göster</button><button class="small" data-del="${p.id}">Sil</button></div></li>`).join('') : '<li class="muted">Henüz işaret yok. Haritada "+ İşaret" düğmesine basın.</li>';
 }
 $('pinList').addEventListener('click', e => {
   const go=e.target.dataset.go, del=e.target.dataset.del;
