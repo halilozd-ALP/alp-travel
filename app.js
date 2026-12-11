@@ -113,6 +113,7 @@ const ICONS = {
   arac:'<path d="M3 16v-4l2.5-5h13L21 12v4H3z"/><path d="M3 12h18"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   tehlike:'<path d="M12 3 2 20h20L12 3z"/><path d="M12 9v5M12 17v.5"/>',
   gol:'<path d="M2 9c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5 0M2 14c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5 0M2 19c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5 0"/>',
+  avlak:'<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5"/>',
   diger:'<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/>'
 };
 const svgIc = (k, sz=18) => `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]||ICONS.diger}</svg>`;
@@ -127,21 +128,26 @@ const CATS = [
   {id:'otel', ad:'Otel / pansiyon', renk:'#1565c0', q:tq('tourism',['hotel','guest_house','hostel','motel','chalet'])},
   {id:'restoran', ad:'Restoran', renk:'#c62828', q:tq('amenity',['restaurant'])},
   {id:'gol', ad:'Göl / baraj', renk:'#00838f', q:tq('water',['lake','reservoir','pond','lagoon'],'wr').concat(tq('landuse',['reservoir'],'wr'), tq('waterway',['dam'],'way'))},
+  {id:'avlak', ad:'Avlak / koruma alanı', renk:'#5d4037', q:['nwr["name"~"[Aa]vla[kğ]"]','nwr["boundary"="hunting"]','node["leisure"="hunting_stand"]','wr["boundary"="national_park"]','wr["boundary"="protected_area"]','wr["leisure"="nature_reserve"]']},
   {id:'su', ad:'Su / çeşme', renk:'#0288d1', q:tq('amenity',['drinking_water'],'node').concat(tq('man_made',['water_well'],'node'))}
 ];
 let catOn = load('cats', ['kamp','tarih','gorulecek','gol']);
 const catLayers = {}; CATS.forEach(c => catLayers[c.id] = L.layerGroup().addTo(map));
 function renderChips(){
-  $('chips').innerHTML = '<button class="chip search" id="chipSearch">Bu bölgede ara</button>' +
-    CATS.map(c=>`<button class="chip ${catOn.includes(c.id)?'on':''}" data-c="${c.id}"><i style="background:${c.renk}">${svgIc(c.id,13)}</i>${c.ad}</button>`).join('');
+  const open = $('chips').classList.contains('open');
+  $('chips').innerHTML = `<div class="chipbar"><button class="chip drop" id="chipDrop" aria-expanded="${open}">Yerler (${catOn.length}) <span class="car">${open?'▲':'▼'}</span></button><button class="chip search" id="chipSearch">Bu bölgede ara</button></div>
+    <div class="catpanel" ${open?'':'hidden'}>${CATS.map(c=>`<button class="catrow ${catOn.includes(c.id)?'on':''}" data-c="${c.id}"><i style="background:${c.renk}">${svgIc(c.id,16)}</i><span>${c.ad}</span><b class="tick">${catOn.includes(c.id)?'✓':''}</b></button>`).join('')}
+    <button class="catrow done" data-done="1">Tamam</button></div>`;
 }
 renderChips();
 $('chips').addEventListener('click', e => {
   const b = e.target.closest('button'); if(!b) return;
-  if (b.id==='chipSearch') return searchPlaces();
-  const id=b.dataset.c; catOn = catOn.includes(id) ? catOn.filter(x=>x!==id) : catOn.concat(id); save('cats',catOn); renderChips();
+  if (b.id==='chipSearch'){ $('chips').classList.remove('open'); renderChips(); return searchPlaces(); }
+  if (b.id==='chipDrop'){ $('chips').classList.toggle('open'); return renderChips(); }
+  if (b.dataset.done){ $('chips').classList.remove('open'); renderChips(); if (map.getZoom()>=10) searchPlaces(); return; }
+  const id=b.dataset.c; if(!id) return;
+  catOn = catOn.includes(id) ? catOn.filter(x=>x!==id) : catOn.concat(id); save('cats',catOn); renderChips();
   CATS.forEach(c => { if(catOn.includes(c.id)) map.addLayer(catLayers[c.id]); else map.removeLayer(catLayers[c.id]); });
-  if (catOn.includes(id) && map.getZoom()>=10) searchPlaces();
 });
 CATS.forEach(c => { if(!catOn.includes(c.id)) map.removeLayer(catLayers[c.id]); });
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
@@ -186,8 +192,9 @@ async function searchPlaces(){
   data.elements.forEach(el => {
     const t = el.tags||{}, ll = el.lat!=null ? [el.lat,el.lon] : (el.center ? [el.center.lat, el.center.lon] : null); if(!ll) return;
     const c = act.find(c => matches(c.id, t)); if(!c) return;
-    const name = t['name:tr'] || t.name || (c.id==='gol' ? ({reservoir:'Baraj gölü',pond:'Gölet',lake:'Göl',lagoon:'Lagün'}[t.water] || (t.waterway==='dam'?'Baraj':t.landuse==='reservoir'?'Baraj gölü':'Su birikintisi')) : c.ad);
-    const extra = [t.description, t.opening_hours && ('Açık: '+t.opening_hours), t.phone && ('Tel: '+t.phone), t.website, t.fee==='no'&&'Ücretsiz', t.drinking_water==='yes'&&'İçme suyu var', t.toilets==='yes'&&'Tuvalet var'].filter(Boolean).map(esc).join('<br>');
+    const avNot = c.id==='avlak' ? (t.boundary==='national_park' ? 'Milli park: avlanmak yasaktır' : t.leisure==='hunting_stand' ? 'Avcı kulesi' : (/[Aa]vla[kğ]/.test(t.name||'')||t.boundary==='hunting') ? 'Avlak: avlanma izin ve kurallara bağlıdır' : 'Koruma alanı: avlanmak yasak olabilir') : '';
+    const name = t['name:tr'] || t.name || (c.id==='avlak' ? avNot : null) || (c.id==='gol' ? ({reservoir:'Baraj gölü',pond:'Gölet',lake:'Göl',lagoon:'Lagün'}[t.water] || (t.waterway==='dam'?'Baraj':t.landuse==='reservoir'?'Baraj gölü':'Su birikintisi')) : c.ad);
+    const extra = [avNot, t.description, t.opening_hours && ('Açık: '+t.opening_hours), t.phone && ('Tel: '+t.phone), t.website, t.fee==='no'&&'Ücretsiz', t.drinking_water==='yes'&&'İçme suyu var', t.toilets==='yes'&&'Tuvalet var'].filter(Boolean).map(esc).join('<br>');
     L.marker(ll, {icon:poiIcon(c.id, c.renk)}).bindPopup(
       `<b>${esc(name)}</b><br><small>${esc(c.ad)}</small>${extra?'<br>'+extra:''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Yol tarifi</a><button data-save="${ll[0]},${ll[1]}" data-name="${esc(name)}" data-tip="${({kamp:'kamp',restoran:'yemek',otel:'otel',tarih:'tarih',su:'su',gol:'gol'})[c.id]||'yer'}">İşaretlerime ekle</button></div>`
     ).addTo(catLayers[c.id]); n++;
@@ -202,6 +209,7 @@ function matches(id, t){
     case 'otel': return /^(hotel|guest_house|hostel|motel|chalet)$/.test(t.tourism);
     case 'restoran': return t.amenity==='restaurant';
     case 'gol': return (t.natural==='water' && /^(lake|reservoir|pond|lagoon|oxbow)$/.test(t.water)) || t.landuse==='reservoir' || t.waterway==='dam';
+    case 'avlak': return /[Aa]vla[kğ]/.test(t.name||'') || t.boundary==='hunting' || t.leisure==='hunting_stand' || t.boundary==='national_park' || t.boundary==='protected_area' || t.leisure==='nature_reserve';
     case 'su': return t.amenity==='drinking_water' || t.man_made==='water_well';
   }
 }
@@ -481,13 +489,21 @@ function renderBilgi(){
   const [bol, lez] = ILLER[il]; showRegion(bol, il, lez);
 }
 function showRegion(bol, il, lez){
-  const B = BOLGELER[bol];
+  const B = BOLGELER[bol], HY = BOLGE_HAYVAN[bol], BL = BOLGE_BALIK[bol];
   $('bilgiOut').innerHTML = `<h3>${il?esc(il)+' · ':''}${esc(bol)} Bölgesi</h3>
     ${lez?`<div class="card"><h4>${esc(il)} denince akla gelen</h4><p style="margin:0">${esc(lez)}</p></div>`:''}
-    <div class="card"><h4>Yöresel yemekler</h4><ul>${B.yemek.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
+    <div class="card"><h4>${il ? esc(il)+' ilinde görülecek yerler' : 'Bölgede görülmeye değer yerler'}</h4><ul>${(il ? (IL_GEZI[il]||[]) : B.gorulecek).map(x=>`<li>${esc(x)}</li>`).join('') || '<li>Bu il için liste henüz yok. Haritada "Görülecek yer" ve "Tarihi yer" ile arayabilirsiniz.</li>'}</ul></div>
+    <div class="card"><h4>${il ? esc(bol)+" mutfağından (bölge geneli)" : "Yöresel yemekler"}</h4><ul>${B.yemek.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
     <div class="card"><h4>Bitki örtüsü</h4><p style="margin:0">${esc(B.bitki)}</p></div>
-    <div class="card"><h4>Görülmeye değer yerler</h4><ul>${B.gorulecek.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
-    <div class="card"><h4>Kampçıya not</h4><p style="margin:0">${esc(B.ipucu)}</p></div>
+    <div class="card"><h4>Dikkat edilmesi gereken hayvanlar</h4><ul>${HY.h.map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="muted" style="margin:8px 0 0">${esc(HAYVAN_GENEL)}</p></div>
+    <div class="card"><h4>Tatlı su balıkçılığı</h4>
+      <p style="margin:0 0 6px"><b>Nerede:</b> ${esc(BL.yer)}</p>
+      <p style="margin:0 0 4px"><b>Balık türleri</b></p><ul>${BL.tur.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+      <p style="margin:8px 0 4px"><b>Avlanma şekilleri</b></p><ul>${BL.yontem.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+      <p style="margin:8px 0 4px"><b>Kullanılan yemler</b></p><ul>${BL.yem.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+      <p class="muted" style="margin:8px 0 0">Av yasağı dönemleri, en küçük boy ölçüleri ve günlük av miktarı Tarım ve Orman Bakanlığı'nın amatör balıkçılık tebliğinde yazar. İç sularda pek çok tür ilkbahardaki üreme döneminde korunur ve bazı göl ile barajlarda avlanmak yasaktır. Gitmeden önce il tarım müdürlüğüne sorun. <a href="https://www.resmigazete.gov.tr/eskiler/2024/08/20240811-3.htm" target="_blank" rel="noopener">Tebliğ (Resmî Gazete)</a></p></div>
+    <div class="card"><h4>Avcılık ve avlaklar</h4><p style="margin:0">Avlanmak için avcılık belgesi ve av tezkeresi gerekir. Hangi türün, hangi günlerde ve nerede avlanabileceği her yıl Merkez Av Komisyonu kararıyla belirlenir. Devlet avlaklarında avlanmak için izin gerekir. Milli parklarda ve yaban hayatı geliştirme sahalarında avlanmak yasaktır. Haritada "Avlak / koruma alanı" kategorisiyle yakındaki avlakları ve koruma alanlarını görebilirsiniz. Bu harita bilgisi eksik olabilir, kesin bilgi için Doğa Koruma ve Milli Parklar il şube müdürlüğüne danışın.</p>
+      <p class="muted" style="margin:8px 0 0"><a href="https://www.tarimorman.gov.tr/DKMP" target="_blank" rel="noopener">Doğa Koruma ve Milli Parklar</a> · <a href="https://www.tarimorman.gov.tr/DKMP/Link/25/Avbis" target="_blank" rel="noopener">AVBİS (avcı bilgi sistemi)</a></p></div>
     <p class="muted">Yakındaki kamp alanları, oteller ve restoranlar için Harita sekmesinde "Bu bölgede ara"ya basın.</p>`;
 }
 ilSec.onchange = renderBilgi;
