@@ -534,7 +534,19 @@ $('sahraBtn').onclick = () => setSahra(!sahra);
 if (sahra) setSahra(true, true);
 
 // ---------- çevrimdışı çalışma ----------
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // yeni sürüm gelince kendiliğinden yenile (iz veya mağara kaydı sürmüyorsa)
+  const hadCtrl = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCtrl || reloaded) return;
+    if (rec || cave) { toast('Yeni sürüm hazır. Kaydı bitirince uygulamayı yeniden açın.', 5000); return; }
+    reloaded = true; location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(reg => {
+    reg.update().catch(()=>{});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState==='visible') reg.update().catch(()=>{}); });
+  }).catch(()=>{});
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 caveUI();
 })();

@@ -1,8 +1,8 @@
 // ALP TRAVEL - çevrimdışı çalışma
-const APP = 'alp-app-v7', TILES = 'alp-tiles-v1';
+const APP = 'alp-app-v8', TILES = 'alp-tiles-v1';
 const SHELL = ['./','index.html','style.css','app.js','data.js','bilgi2.js','iller.json','lib/leaflet.js','lib/leaflet.css','manifest.webmanifest','icon-192.png','icon-512.png',
   'lib/images/layers.png','lib/images/layers-2x.png','lib/images/marker-icon.png','lib/images/marker-icon-2x.png','lib/images/marker-shadow.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL.map(u => new Request(u, {cache:'reload'})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== APP && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 const isTile = u => /tile\.openstreetmap\.org|tile\.opentopomap\.org|arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery/.test(u);
 self.addEventListener('fetch', e => {
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
   }
   if (new URL(u).origin === location.origin) {
     // uygulama dosyaları: internet varsa güncelini al, yoksa kayıtlıyı kullan
-    e.respondWith(fetch(e.request).then(r => { if (r.ok) caches.open(APP).then(c => c.put(e.request, r.clone())); return r; })
+    e.respondWith(fetch(e.request, {cache:'no-cache'}).then(r => { if (r.ok) caches.open(APP).then(c => c.put(e.request, r.clone())); return r; })
       .catch(() => caches.match(e.request, {ignoreSearch: true}).then(r => r || caches.match('index.html'))));
   }
 });
