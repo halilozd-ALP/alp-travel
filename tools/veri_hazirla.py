@@ -45,13 +45,22 @@ def fetch(q):
         print("  tekrar deneniyor:", last, file=sys.stderr); time.sleep(30)
     raise RuntimeError(last)
 
+import glob
+only = sys.argv[1:]
 for cat, parts in CATS.items():
-    q = f'[out:json][timeout:800];{AREA}({"".join(parts)});out tags center;'
+    if only and cat not in only: continue
     print("indiriliyor:", cat, flush=True)
-    try:
-        els = fetch(q)
-    except Exception as e:
-        print(f'  {cat} atlandı: {e}', flush=True); continue
+    els, ok = [], 0
+    # her parçayı ayrı sor: büyük sorgular sunucuda zaman aşımına uğruyor
+    for part in parts:
+        q = f'[out:json][timeout:800];{AREA}({part});out tags center;'
+        try:
+            els += fetch(q); ok += 1
+        except Exception as e:
+            print(f'  parça atlandı ({part[:60]}): {e}', flush=True)
+        time.sleep(5)
+    if not ok:
+        print(f'  {cat} atlandı', flush=True); continue
     rows, seen = [], set()
     for el in els:
         tags = el.get("tags", {})
@@ -68,9 +77,15 @@ for cat, parts in CATS.items():
         if extra: row.append(extra)
         rows.append(row)
     rows.sort(key=lambda r: (r[0], r[1]))
+    try:
+        old = len(json.load(open(f"veri/{cat}.json", encoding="utf-8")))
+    except Exception:
+        old = 0
+    if len(rows) < old * 0.5:
+        print(f"  {cat}: yeni liste ({len(rows)}) eskisinden çok küçük ({old}), eski korunuyor", flush=True); continue
     with open(f"veri/{cat}.json", "w", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"  {cat}: {len(rows)} yer", flush=True)
-    time.sleep(20)
+    print(f"  {cat}: {len(rows)} yer ({ok}/{len(parts)} parça)", flush=True)
+    time.sleep(10)
 
 json.dump({"tarih": time.strftime("%Y-%m-%d")}, open("veri/surum.json", "w"))
