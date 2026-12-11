@@ -13,7 +13,7 @@ def t(k, vals, types="nwr", extra=""):
 CATS = {
     "kamp": t("tourism", ["camp_site", "caravan_site"]),
     "tarih": t("historic", ["castle", "ruins", "archaeological_site", "fort", "city_gate", "monument"], extra='["name"]')
-             + t("tourism", ["museum"]),
+             + t("tourism", ["museum"], "node") + t("tourism", ["museum"], "wr"),
     "gorulecek": t("tourism", ["attraction", "viewpoint"]) + t("natural", ["waterfall", "cave_entrance"], "node")
                  + t("natural", ["spring"], "node", '["name"]'),
     "gol": t("water", ["lake", "reservoir", "lagoon"], "wr", '["name"]') + t("water", ["pond"], "wr", '["name"]')
@@ -58,7 +58,7 @@ for cat, parts in CATS.items():
             els += fetch(q); ok += 1
         except Exception as e:
             print(f'  parça atlandı ({part[:60]}): {e}', flush=True)
-        time.sleep(5)
+        time.sleep(15)
     if not ok:
         print(f'  {cat} atlandı', flush=True); continue
     rows, seen = [], set()
