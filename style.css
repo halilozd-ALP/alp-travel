@@ -22,8 +22,8 @@ h3{font-size:18px;margin:22px 0 8px}
 .muted{color:var(--mut)}
 .warn{background:#fff4e5;color:#6b3d00;border-radius:10px;padding:10px 12px;font-size:14px}
 @media (prefers-color-scheme:dark){.warn{background:#3a2a12;color:#ffd9a8}}
-.tabs{display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:var(--safe-b)}
-.tabs button{border:0;background:none;color:var(--mut);padding:12px 2px;font-size:14px;font-weight:600;min-height:52px}
+.tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line);padding-bottom:var(--safe-b)}
+.tabs button{border:0;background:none;color:var(--mut);padding:12px 1px;font-size:13px;font-weight:600;min-height:52px}
 .tabs button.on{color:var(--g2);box-shadow:inset 0 3px 0 var(--ac)}
 @media (prefers-color-scheme:dark){.tabs button.on{color:#7fd1a5}}
 .fabs{position:absolute;right:12px;bottom:18px;display:flex;flex-direction:column;gap:10px;z-index:500}
@@ -139,3 +139,5 @@ body.sahra #map{filter:brightness(.85) contrast(1.15)}
 #splash .imza span{font-family:"Imza","Snell Roundhand",cursive;font-size:36px;opacity:1;color:#f3d28a}
 #splash.gone{opacity:0;pointer-events:none}
 @media (prefers-reduced-motion:reduce){#splash{transition:none}}
+.card h4.sec{font-size:19px;color:var(--g2)}
+.avbtn{margin-top:10px;width:100%}

@@ -541,24 +541,17 @@ function renderBilgi(){
   const [bol, lez] = ILLER[il]; showRegion(bol, il, lez);
 }
 function showRegion(bol, il, lez){
-  const B = BOLGELER[bol], HY = BOLGE_HAYVAN[bol], BL = BOLGE_BALIK[bol];
+  const B = BOLGELER[bol], HY = BOLGE_HAYVAN[bol];
   $('bilgiOut').innerHTML = `<h3>${il?esc(il)+' · ':''}${esc(bol)} Bölgesi</h3>
     ${lez?`<div class="card"><h4>${esc(il)} denince akla gelen</h4><p style="margin:0">${esc(lez)}</p></div>`:''}
     <div class="card"><h4>${il ? esc(il)+' ilinde görülecek yerler' : 'Bölgede görülmeye değer yerler'}</h4><ul>${(il ? (IL_GEZI[il]||[]) : B.gorulecek).map(x=>`<li>${esc(x)}</li>`).join('') || '<li>Bu il için liste henüz yok. Haritada "Görülecek yer" ve "Tarihi yer" ile arayabilirsiniz.</li>'}</ul></div>
     <div class="card"><h4>${il ? esc(bol)+" mutfağından (bölge geneli)" : "Yöresel yemekler"}</h4><ul>${B.yemek.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
     <div class="card"><h4>Bitki örtüsü</h4><p style="margin:0">${esc(B.bitki)}</p></div>
     <div class="card"><h4>Dikkat edilmesi gereken hayvanlar</h4><ul>${HY.h.map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="muted" style="margin:8px 0 0">${esc(HAYVAN_GENEL)}</p></div>
-    <div class="card"><h4>Tatlı su balıkçılığı</h4>
-      ${il && IL_BALIK[il] ? `<p style="margin:0 0 6px"><b>${esc(il)} suları:</b> ${esc(IL_BALIK[il])}</p>` : ''}<p style="margin:0 0 6px"><b>Bölgede nerede:</b> ${esc(BL.yer)}</p>
-      <p style="margin:0 0 4px"><b>Balık türleri</b></p><ul>${BL.tur.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-      <p style="margin:8px 0 4px"><b>Avlanma şekilleri</b></p><ul>${BL.yontem.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-      <p style="margin:8px 0 4px"><b>Kullanılan yemler</b></p><ul>${BL.yem.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-      <p class="muted" style="margin:8px 0 0">Av yasağı dönemleri, en küçük boy ölçüleri ve günlük av miktarı Tarım ve Orman Bakanlığı'nın amatör balıkçılık tebliğinde yazar. İç sularda pek çok tür ilkbahardaki üreme döneminde korunur ve bazı göl ile barajlarda avlanmak yasaktır. Gitmeden önce il tarım müdürlüğüne sorun. <a href="https://www.resmigazete.gov.tr/eskiler/2024/08/20240811-3.htm" target="_blank" rel="noopener">Tebliğ (Resmî Gazete)</a></p></div>
-    <div class="card"><h4>Avcılık ve avlaklar</h4><p style="margin:0">Avlanmak için avcılık belgesi ve av tezkeresi gerekir. Hangi türün, hangi günlerde ve nerede avlanabileceği her yıl Merkez Av Komisyonu kararıyla belirlenir. Devlet avlaklarında avlanmak için izin gerekir. Milli parklarda ve yaban hayatı geliştirme sahalarında avlanmak yasaktır. Haritada "Avlak / koruma alanı" kategorisiyle yakındaki avlakları ve koruma alanlarını görebilirsiniz. Bu harita bilgisi eksik olabilir, kesin bilgi için Doğa Koruma ve Milli Parklar il şube müdürlüğüne danışın.</p>
-      <p class="muted" style="margin:8px 0 0"><a href="https://www.tarimorman.gov.tr/DKMP" target="_blank" rel="noopener">Doğa Koruma ve Milli Parklar</a> · <a href="https://www.tarimorman.gov.tr/DKMP/Link/25/Avbis" target="_blank" rel="noopener">AVBİS (avcı bilgi sistemi)</a></p></div>
+    <div class="card"><h4>Avcılık ve balıkçılık</h4><p style="margin:0">Kara avcılığı, tatlı su ve deniz balıkçılığı bilgileri için alttaki <b>Avcılık</b> sekmesine bakın.</p></div>
     <p class="muted">Yakındaki kamp alanları, oteller ve restoranlar için Harita sekmesinde "Bu bölgede ara"ya basın.</p>`;
 }
-ilSec.onchange = renderBilgi;
+ilSec.onchange = () => { renderBilgi(); if (typeof avIl!=='undefined'){ avIl.value = ilSec.value; renderAv(); } };
 $('bilgiOut').addEventListener('click', e => { const b = e.target.dataset.b; if(b) showRegion(b, '', ''); });
 // nokta hangi ilin içinde? (internetsiz, il sınırlarından)
 function inRing(pt, ring){ let x=pt[1], y=pt[0], inside=false; for(let i=0,j=ring.length-1;i<ring.length;j=i++){ const xi=ring[i][0], yi=ring[i][1], xj=ring[j][0], yj=ring[j][1]; if(((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) inside=!inside; } return inside; }
@@ -583,6 +576,41 @@ $('btnWhere').onclick = async () => {
 };
 
 renderBilgi();
+
+// ---------- avcılık sekmesi ----------
+const avIl = $('avIl');
+avIl.innerHTML = ilSec.innerHTML;
+const li = arr => '<ul>'+arr.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
+function renderAv(){
+  const il = avIl.value;
+  if (!il){ $('avOut').innerHTML = '<p class="muted">Bir il seçin. Kara avcılığı, tatlı su balıkçılığı ve denizi olan illerde deniz balıkçılığı bilgileri gösterilir.</p>'; return; }
+  save('il', il); if (ilSec.value !== il){ ilSec.value = il; renderBilgi(); }
+  const bol = ILLER[il][0], K = KARA_AV[bol], BL = BOLGE_BALIK[bol], seas = IL_DENIZ[il] || [];
+  $('avOut').innerHTML = `<h3>${esc(il)} · ${esc(bol)} Bölgesi</h3>
+    <div class="card"><h4 class="sec">Kara avcılığı</h4>
+      <p style="margin:0 0 4px"><b>Avlanan başlıca türler</b></p>${li(K.tur)}
+      <p style="margin:8px 0 0"><b>Avlanılan yerler:</b> ${esc(K.yer)}</p>
+      <p style="margin:8px 0 0"><b>Korunan türler:</b> ${esc(KORUNAN)}</p>
+      <button class="big avbtn" id="btnAvMap">Haritada avlak ve koruma alanlarını göster</button></div>
+    ${seas.map(sea => { const D = DENIZ[sea]; return `<div class="card"><h4 class="sec">Deniz balıkçılığı: ${esc(sea)}</h4>
+      <p style="margin:0 0 4px"><b>Balık türleri</b></p>${li(D.tur)}
+      <p style="margin:8px 0 4px"><b>Avlanma şekilleri</b></p>${li(D.yontem)}
+      <p style="margin:8px 0 4px"><b>Kullanılan yemler</b></p>${li(D.yem)}</div>`; }).join('')}
+    <div class="card"><h4 class="sec">Tatlı su balıkçılığı</h4>
+      ${IL_BALIK[il] ? `<p style="margin:0 0 6px"><b>${esc(il)} suları:</b> ${esc(IL_BALIK[il])}</p>` : ''}<p style="margin:0 0 6px"><b>Bölgede nerede:</b> ${esc(BL.yer)}</p>
+      <p style="margin:0 0 4px"><b>Balık türleri</b></p>${li(BL.tur)}
+      <p style="margin:8px 0 4px"><b>Avlanma şekilleri</b></p>${li(BL.yontem)}
+      <p style="margin:8px 0 4px"><b>Kullanılan yemler</b></p>${li(BL.yem)}</div>
+    <div class="card"><h4 class="sec">Kurallar</h4>
+      <p style="margin:0 0 6px"><b>Kara avı:</b> Avcılık belgesi, av tezkeresi ve ruhsatlı silah gerekir. Hangi türün, hangi tarihlerde ve günlerde avlanacağı her yıl Merkez Av Komisyonu kararıyla belirlenir. Devlet avlaklarında izin gerekir. Milli parklarda ve yaban hayatı geliştirme sahalarında avlanmak yasaktır.</p>
+      <p style="margin:0 0 6px"><b>Balık avı:</b> Av yasağı dönemleri, en küçük boy ölçüleri ve günlük av miktarı amatör balıkçılık tebliğinde yazar. İç sularda çoğu tür ilkbaharda üreme döneminde korunur, bazı göl ve barajlarda avlanmak yasaktır. Gitmeden önce il tarım ve orman müdürlüğüne sorun.</p>
+      <p class="muted" style="margin:0"><a href="https://www.tarimorman.gov.tr/DKMP" target="_blank" rel="noopener">Doğa Koruma ve Milli Parklar</a> · <a href="https://www.tarimorman.gov.tr/DKMP/Link/25/Avbis" target="_blank" rel="noopener">AVBİS</a> · <a href="https://www.resmigazete.gov.tr/eskiler/2024/08/20240811-3.htm" target="_blank" rel="noopener">Amatör balıkçılık tebliği</a></p></div>`;
+  $('btnAvMap').onclick = () => { if (!catOn.includes('avlak')){ catOn = catOn.concat('avlak'); save('cats',catOn); map.addLayer(catLayers.avlak); renderChips(); }
+    document.querySelector('.tabs [data-v=harita]').click(); if (ilGeo){ const f = ilGeo.features.find(f=>f.properties.ad===il); if (f) setTimeout(()=>map.fitBounds(L.geoJSON(f).getBounds()), 100); } drawStatic(); };
+}
+avIl.onchange = renderAv;
+$('btnAvWhere').onclick = async () => { await $('btnWhere').onclick(); if (ilSec.value){ avIl.value = ilSec.value; renderAv(); } };
+avIl.value = ilSec.value; renderAv();
 
 // ---------- sahra (arazi) modu ----------
 let sahra = load('sahra', false), sahraPrevLayer = null;
