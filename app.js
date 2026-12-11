@@ -119,14 +119,15 @@ const svgIc = (k, sz=18) => `<svg viewBox="0 0 24 24" width="${sz}" height="${sz
 const poiIcon = (k, renk) => L.divIcon({className:'', html:`<div class="poi-ic" style="background:${renk}">${svgIc(k,17)}</div>`, iconSize:[30,30], iconAnchor:[15,15], popupAnchor:[0,-14]});
 
 // ---------- yerler (OpenStreetMap / Overpass) ----------
+const tq = (k, vals, types='nwr') => vals.map(v=>`${types}["${k}"="${v}"]`);
 const CATS = [
-  {id:'kamp', ad:'Kamp alanı', renk:'#2e7d32', q:['nwr["tourism"~"^(camp_site|caravan_site)$"]']},
-  {id:'tarih', ad:'Tarihi yer', renk:'#8d4e2a', q:['nwr["historic"~"^(castle|ruins|archaeological_site|monument|fort|tomb|city_gate)$"]','nwr["tourism"="museum"]']},
-  {id:'gorulecek', ad:'Görülecek yer', renk:'#6a1b9a', q:['nwr["tourism"~"^(attraction|viewpoint)$"]','nwr["natural"~"^(waterfall|cave_entrance|spring)$"]']},
-  {id:'otel', ad:'Otel / pansiyon', renk:'#1565c0', q:['nwr["tourism"~"^(hotel|guest_house|hostel|motel|chalet)$"]']},
-  {id:'restoran', ad:'Restoran', renk:'#c62828', q:['nwr["amenity"="restaurant"]']},
-  {id:'gol', ad:'Göl / baraj', renk:'#00838f', q:['nwr["natural"="water"]["water"~"^(lake|reservoir|pond|lagoon|oxbow)$"]','nwr["landuse"="reservoir"]','nwr["waterway"="dam"]']},
-  {id:'su', ad:'Su / çeşme', renk:'#0288d1', q:['nwr["amenity"="drinking_water"]','nwr["man_made"="water_well"]']}
+  {id:'kamp', ad:'Kamp alanı', renk:'#2e7d32', q:tq('tourism',['camp_site','caravan_site'])},
+  {id:'tarih', ad:'Tarihi yer', renk:'#8d4e2a', q:tq('historic',['castle','ruins','archaeological_site','monument','fort','tomb','city_gate']).concat(tq('tourism',['museum']))},
+  {id:'gorulecek', ad:'Görülecek yer', renk:'#6a1b9a', q:tq('tourism',['attraction','viewpoint']).concat(tq('natural',['waterfall','cave_entrance','spring'],'node'))},
+  {id:'otel', ad:'Otel / pansiyon', renk:'#1565c0', q:tq('tourism',['hotel','guest_house','hostel','motel','chalet'])},
+  {id:'restoran', ad:'Restoran', renk:'#c62828', q:tq('amenity',['restaurant'])},
+  {id:'gol', ad:'Göl / baraj', renk:'#00838f', q:tq('water',['lake','reservoir','pond','lagoon'],'wr').concat(tq('landuse',['reservoir'],'wr'), tq('waterway',['dam'],'way'))},
+  {id:'su', ad:'Su / çeşme', renk:'#0288d1', q:tq('amenity',['drinking_water'],'node').concat(tq('man_made',['water_well'],'node'))}
 ];
 let catOn = load('cats', ['kamp','tarih','gorulecek','gol']);
 const catLayers = {}; CATS.forEach(c => catLayers[c.id] = L.layerGroup().addTo(map));
@@ -146,31 +147,40 @@ CATS.forEach(c => { if(!catOn.includes(c.id)) map.removeLayer(catLayers[c.id]); 
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 let searching = false;
 async function askOverpass(q){
-  let last = '';
-  for (const u of OVERPASS){
-    const ac = new AbortController(), tm = setTimeout(()=>ac.abort(), 30000);
-    try {
-      const r = await fetch(u, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ac.signal});
-      clearTimeout(tm);
-      if (r.ok){ const j = await r.json(); if (j && Array.isArray(j.elements)) return {data:j}; last='bozuk yanıt'; }
-      else last = 'kod '+r.status;
-    } catch(e){ clearTimeout(tm); last = e.name==='AbortError' ? 'zaman aşımı' : 'bağlantı hatası'; }
-  }
-  return {err:last};
+  // tüm sunuculara aynı anda sor, ilk gelen doğru cevabı al, diğerlerini iptal et
+  const acs = OVERPASS.map(()=>new AbortController()), tm = setTimeout(()=>acs.forEach(a=>a.abort()), 30000);
+  const errs = [];
+  try {
+    const data = await Promise.any(OVERPASS.map((u,i) => fetch(u, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:acs[i].signal})
+      .then(async r => { if(!r.ok){ errs.push('kod '+r.status); throw 0; } const j = await r.json(); if(!j || !Array.isArray(j.elements) || (j.remark && /runtime error/i.test(j.remark) && !j.elements.length)){ errs.push('bozuk yanıt'); throw 0; } acs.forEach((a,k)=>{ if(k!==i) a.abort(); }); return j; })
+      .catch(e => { if (e && e.name==='AbortError') errs.push('zaman aşımı'); else if (e!==0) errs.push('bağlantı hatası'); throw e; })));
+    return {data};
+  } catch(e){ return {err: errs.find(x=>x!=='zaman aşımı') || errs[0] || 'zaman aşımı'}; }
+  finally { clearTimeout(tm); }
 }
+// son aramaları hafızada tut (aynı yere tekrar bakınca anında gelir, internetsiz de görünür)
+let placeCache = load('placeCache', {});
+function cacheKey(ids, c){ return ids.join(',')+'@'+(Math.round(c.lat*20)/20).toFixed(2)+','+(Math.round(c.lng*20)/20).toFixed(2); }
+function cachePut(k, els){ placeCache[k] = {t:Date.now(), els}; const ks = Object.keys(placeCache).sort((a,b)=>placeCache[b].t-placeCache[a].t); ks.slice(25).forEach(x=>delete placeCache[x]); save('placeCache', placeCache); }
 async function searchPlaces(){
   if (searching) return;
   if (map.getZoom() < 10){ toast('Aramak için haritayı biraz daha yakınlaştırın (bir ilçe büyüklüğüne)'); return; }
   const act = CATS.filter(c=>catOn.includes(c.id)); if(!act.length){ toast('Önce bir kategori seçin'); return; }
-  if (navigator.onLine === false){ toast('Telefon internete bağlı değil. Yer arama için internet gerekir; haritadaki işaretleriniz ve iz kaydı internetsiz çalışır.', 5000); return; }
-  // arama alanını ekranın ortası çevresinde en fazla ~25 km ile sınırla (sunucu yorulmasın)
-  const b = map.getBounds(), c0 = map.getCenter(), H = 0.12, W = 0.16;
-  const bb = [Math.max(b.getSouth(), c0.lat-H), Math.max(b.getWest(), c0.lng-W), Math.min(b.getNorth(), c0.lat+H), Math.min(b.getEast(), c0.lng+W)].map(x=>x.toFixed(4)).join(',');
-  const q = `[out:json][timeout:25];(${act.map(c=>c.q.map(s=>s+'('+bb+');').join('')).join('')});out center 300;`;
-  searching = true; toast('Yerler aranıyor...', 60000);
-  const res = await askOverpass(q), data = res.data;
-  searching = false;
-  if (!data){ toast('Yer sunucusu şu an cevap vermedi ('+res.err+'). Bir dakika sonra tekrar deneyin veya daha az kategori seçin.', 6000); return; }
+  // arama alanı: ekranın ortası çevresinde yaklaşık 15 km
+  const b = map.getBounds(), c0 = map.getCenter(), H = 0.07, W = 0.09;
+  const bb = [Math.max(b.getSouth(), c0.lat-H), Math.max(b.getWest(), c0.lng-W), Math.min(b.getNorth(), c0.lat+H), Math.min(b.getEast(), c0.lng+W)].map(x=>x.toFixed(3)).join(',');
+  const key = cacheKey(act.map(c=>c.id), c0), hit = placeCache[key];
+  let data;
+  if (hit && Date.now()-hit.t < 7*864e5) data = {elements: hit.els};
+  else {
+    if (navigator.onLine === false){ toast('Telefon internete bağlı değil. Yer arama için internet gerekir; haritadaki işaretleriniz ve iz kaydı internetsiz çalışır.', 5000); return; }
+    const q = `[out:json][timeout:20][bbox:${bb}];(${act.map(c=>c.q.join(';')).join(';')};);out center qt 300;`;
+    searching = true; toast('Yerler aranıyor...', 60000);
+    const res = await askOverpass(q); searching = false;
+    if (!res.data){ toast('Yer sunucusu şu an cevap vermedi ('+res.err+'). Bir dakika sonra tekrar deneyin veya daha az kategori seçin.', 6000); return; }
+    data = res.data;
+    cachePut(key, data.elements.map(el=>({lat:el.lat, lon:el.lon, center:el.center, tags:el.tags})));
+  }
   act.forEach(c=>catLayers[c.id].clearLayers());
   let n = 0;
   data.elements.forEach(el => {

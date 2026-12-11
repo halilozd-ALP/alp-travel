@@ -1,5 +1,5 @@
 // ALP TRAVEL - çevrimdışı çalışma
-const APP = 'alp-app-v5', TILES = 'alp-tiles-v1';
+const APP = 'alp-app-v6', TILES = 'alp-tiles-v1';
 const SHELL = ['./','index.html','style.css','app.js','data.js','iller.json','lib/leaflet.js','lib/leaflet.css','manifest.webmanifest','icon-192.png','icon-512.png',
   'lib/images/layers.png','lib/images/layers-2x.png','lib/images/marker-icon.png','lib/images/marker-icon-2x.png','lib/images/marker-shadow.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
