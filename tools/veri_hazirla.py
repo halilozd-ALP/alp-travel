@@ -1,6 +1,7 @@
 """Türkiye geneli yer verisini OpenStreetMap'ten (Overpass) indirip veri/*.json dosyalarına yazar.
 GitHub Actions ile ayda bir çalışır. Biçim: [[enlem, boylam, ad, tür], ...]"""
-import json, sys, time, urllib.request, urllib.parse
+import json, os, sys, time, urllib.request, urllib.parse
+os.makedirs('veri', exist_ok=True)
 
 SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter",
            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
@@ -47,7 +48,10 @@ def fetch(q):
 for cat, parts in CATS.items():
     q = f'[out:json][timeout:800];{AREA}({"".join(parts)});out tags center;'
     print("indiriliyor:", cat, flush=True)
-    els = fetch(q)
+    try:
+        els = fetch(q)
+    except Exception as e:
+        print(f'  {cat} atlandı: {e}', flush=True); continue
     rows, seen = [], set()
     for el in els:
         tags = el.get("tags", {})

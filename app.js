@@ -207,23 +207,30 @@ function drawStatic(){
   }, 250);
 }
 map.on('moveend', drawStatic);
-async function searchPlaces(){
+async function searchPlaces(force){
   if (searching) return;
   if (map.getZoom() < 10){ toast('Aramak için haritayı biraz daha yakınlaştırın (bir ilçe büyüklüğüne)'); return; }
   const on = CATS.filter(c=>catOn.includes(c.id)); if(!on.length){ toast('Önce bir kategori seçin'); return; }
   await Promise.all(on.map(c=>loadStatic(c.id)));
   const act = on.filter(c=>!STATIC[c.id]);
-  if (!act.length){ drawStatic(); toast('Seçili yerler haritada gösteriliyor'); return; }
+  if (!act.length){ drawStatic(); toast('Seçili yerler uygulamadaki hazır bilgiden gösteriliyor'); return; }
   // arama alanı: ekranın ortası çevresinde yaklaşık 15 km
   const b = map.getBounds(), c0 = map.getCenter(), H = 0.07, W = 0.09;
   const bb = [Math.max(b.getSouth(), c0.lat-H), Math.max(b.getWest(), c0.lng-W), Math.min(b.getNorth(), c0.lat+H), Math.min(b.getEast(), c0.lng+W)].map(x=>x.toFixed(3)).join(',');
   const key = cacheKey(act.map(c=>c.id), c0), hit = placeCache[key];
   let data;
-  if (hit && Date.now()-hit.t < 7*864e5) data = {elements: hit.els};
+  if (hit && Date.now()-hit.t < 30*864e5) data = {elements: hit.els};
   else {
+    if (!force){
+      const names = act.map(c=>c.ad).join(', ');
+      drawStatic();
+      modal('İnternetten arayayım mı?', `<p><b>${esc(names)}</b> için uygulamada hazır bilgi yok.</p><p>İnternetten canlı arama yapabilirim. Ücretsiz sunucular yoğun olduğu için <b>yavaş gelebilir, 10-30 saniye beklemeniz gerekebilir</b>. Sonuçlar telefona kaydedilir, bir dahaki sefere aynı yerde anında görünür.</p>`,
+        [['Hayır'],['Evet, ara','green',()=>{ setTimeout(()=>searchPlaces(true), 50); }]]);
+      return;
+    }
     if (navigator.onLine === false){ toast('Telefon internete bağlı değil. Yer arama için internet gerekir; haritadaki işaretleriniz ve iz kaydı internetsiz çalışır.', 5000); return; }
     const q = `[out:json][timeout:20][bbox:${bb}];(${act.map(c=>c.q.join(';')).join(';')};);out center qt 300;`;
-    searching = true; toast('Yerler aranıyor...', 60000);
+    searching = true; toast('İnternetten aranıyor, lütfen bekleyin...', 60000);
     const res = await askOverpass(q); searching = false;
     if (!res.data){ toast('Yer sunucusu şu an cevap vermedi ('+res.err+'). Bir dakika sonra tekrar deneyin veya daha az kategori seçin.', 6000); return; }
     data = res.data;
