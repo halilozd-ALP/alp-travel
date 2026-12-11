@@ -47,11 +47,32 @@ const LAYERS = {
 };
 let layerName = load('layer','Standart'); if(!LAYERS[layerName]) layerName='Standart';
 let base;
-function setLayer(n){ if(base) map.removeLayer(base); layerName=n; save('layer',n); const L1=LAYERS[n]; base=L.tileLayer(L1.url,{maxZoom:L1.max, attribution:L1.attr, subdomains:'abc', crossOrigin:true}).addTo(map); base.bringToBack(); }
+let labels = null;
+function setLayer(n){ if(base) map.removeLayer(base); if(labels){ map.removeLayer(labels); labels=null; } layerName=n; save('layer',n); const L1=LAYERS[n]; base=L.tileLayer(L1.url,{maxZoom:L1.max, attribution:L1.attr, subdomains:'abc', crossOrigin:true}).addTo(map); base.bringToBack();
+  if (n==='Uydu') labels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, pane:'overlayPane'}).addTo(map);
+}
 setLayer(layerName);
+// il sınırları ve il adları
+let ilOn = load('ilOn', true), ilLayer = null;
+const ilNames = L.layerGroup();
+fetch('iller.json').then(r=>r.json()).then(g=>{
+  ilLayer = L.geoJSON(g, {interactive:true, style:{color:'#b23c17', weight:1.6, opacity:.8, fill:true, fillOpacity:0, dashArray:'5 4'},
+    onEachFeature:(f, l)=>{
+      const ad = f.properties.ad, c = l.getBounds().getCenter();
+      L.marker(c, {interactive:false, icon:L.divIcon({className:'il-ad', html:esc(ad), iconSize:[110,18], iconAnchor:[55,9]})}).addTo(ilNames);
+      l.on('click', e => { if (pinMode) return; L.popup().setLatLng(e.latlng).setContent(`<b>${esc(ad)}</b><div class="pop-a"><button data-il="${esc(ad)}">Yöre bilgisi</button></div>`).openOn(map); });
+    }});
+  showIl();
+}).catch(()=>{});
+function showIl(){
+  if (!ilLayer) return;
+  if (ilOn){ ilLayer.addTo(map); ilLayer.bringToBack(); } else map.removeLayer(ilLayer);
+  const z = map.getZoom(); if (ilOn && z>=6 && z<=10) ilNames.addTo(map); else map.removeLayer(ilNames);
+}
+map.on('zoomend', showIl);
 map.on('moveend', ()=>save('view',{c:[map.getCenter().lat,map.getCenter().lng], z:map.getZoom()}));
-$('btnLayers').onclick = () => modal('Harita türü', Object.keys(LAYERS).map(n=>`<button class="big opt ${n===layerName?'on':''}" data-l="${esc(n)}">${esc(n)}</button>`).join('')+'<p class="muted">Ormanda ve dağda "Doğa / Yükselti" haritası patikaları ve yükseklik eğrilerini gösterir.</p>', [['Kapat']]);
-$('mBody').addEventListener('click', e => { const n=e.target.dataset && e.target.dataset.l; if(n){ setLayer(n); $('modal').hidden=true; } });
+$('btnLayers').onclick = () => modal('Harita türü', Object.keys(LAYERS).map(n=>`<button class="big opt ${n===layerName?'on':''}" data-l="${esc(n)}">${esc(n)}</button>`).join('')+`<button class="big opt ${ilOn?'on':''}" data-iltog="1">İl sınırları ve il adları: ${ilOn?'Açık':'Kapalı'}</button>`+'<p class="muted">Ormanda ve dağda "Doğa / Yükselti" haritası patikaları ve yükseklik eğrilerini gösterir.</p>', [['Kapat']]);
+$('mBody').addEventListener('click', e => { const d=e.target.dataset||{}; if(d.l){ setLayer(d.l); $('modal').hidden=true; } if(d.iltog){ ilOn=!ilOn; save('ilOn',ilOn); showIl(); $('modal').hidden=true; toast(ilOn?'İl sınırları açık':'İl sınırları kapalı'); } });
 
 // ---------- konum ----------
 let me = null, meAcc = 0, meMarker = null, meCircle = null, watchId = null, follow = false;
@@ -91,6 +112,7 @@ const ICONS = {
   su:'<path d="M12 2.5S5.5 10 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10 12 2.5 12 2.5z"/>',
   arac:'<path d="M3 16v-4l2.5-5h13L21 12v4H3z"/><path d="M3 12h18"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   tehlike:'<path d="M12 3 2 20h20L12 3z"/><path d="M12 9v5M12 17v.5"/>',
+  gol:'<path d="M2 9c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5 0M2 14c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5 0M2 19c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5 0"/>',
   diger:'<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/>'
 };
 const svgIc = (k, sz=18) => `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]||ICONS.diger}</svg>`;
@@ -103,9 +125,10 @@ const CATS = [
   {id:'gorulecek', ad:'Görülecek yer', renk:'#6a1b9a', q:['nwr["tourism"~"^(attraction|viewpoint)$"]','nwr["natural"~"^(waterfall|cave_entrance|spring)$"]']},
   {id:'otel', ad:'Otel / pansiyon', renk:'#1565c0', q:['nwr["tourism"~"^(hotel|guest_house|hostel|motel|chalet)$"]']},
   {id:'restoran', ad:'Restoran', renk:'#c62828', q:['nwr["amenity"="restaurant"]']},
+  {id:'gol', ad:'Göl / baraj', renk:'#00838f', q:['nwr["natural"="water"]["water"~"^(lake|reservoir|pond|lagoon|oxbow)$"]','nwr["landuse"="reservoir"]','nwr["waterway"="dam"]']},
   {id:'su', ad:'Su / çeşme', renk:'#0288d1', q:['nwr["amenity"="drinking_water"]','nwr["man_made"="water_well"]']}
 ];
-let catOn = load('cats', ['kamp','tarih','gorulecek']);
+let catOn = load('cats', ['kamp','tarih','gorulecek','gol']);
 const catLayers = {}; CATS.forEach(c => catLayers[c.id] = L.layerGroup().addTo(map));
 function renderChips(){
   $('chips').innerHTML = '<button class="chip search" id="chipSearch">Bu bölgede ara</button>' +
@@ -153,10 +176,10 @@ async function searchPlaces(){
   data.elements.forEach(el => {
     const t = el.tags||{}, ll = el.lat!=null ? [el.lat,el.lon] : (el.center ? [el.center.lat, el.center.lon] : null); if(!ll) return;
     const c = act.find(c => matches(c.id, t)); if(!c) return;
-    const name = t['name:tr'] || t.name || c.ad;
+    const name = t['name:tr'] || t.name || (c.id==='gol' ? ({reservoir:'Baraj gölü',pond:'Gölet',lake:'Göl',lagoon:'Lagün'}[t.water] || (t.waterway==='dam'?'Baraj':t.landuse==='reservoir'?'Baraj gölü':'Su birikintisi')) : c.ad);
     const extra = [t.description, t.opening_hours && ('Açık: '+t.opening_hours), t.phone && ('Tel: '+t.phone), t.website, t.fee==='no'&&'Ücretsiz', t.drinking_water==='yes'&&'İçme suyu var', t.toilets==='yes'&&'Tuvalet var'].filter(Boolean).map(esc).join('<br>');
     L.marker(ll, {icon:poiIcon(c.id, c.renk)}).bindPopup(
-      `<b>${esc(name)}</b><br><small>${esc(c.ad)}</small>${extra?'<br>'+extra:''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Yol tarifi</a><button data-save="${ll[0]},${ll[1]}" data-name="${esc(name)}" data-tip="${({kamp:'kamp',restoran:'yemek',otel:'otel',tarih:'tarih',su:'su'})[c.id]||'yer'}">İşaretlerime ekle</button></div>`
+      `<b>${esc(name)}</b><br><small>${esc(c.ad)}</small>${extra?'<br>'+extra:''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Yol tarifi</a><button data-save="${ll[0]},${ll[1]}" data-name="${esc(name)}" data-tip="${({kamp:'kamp',restoran:'yemek',otel:'otel',tarih:'tarih',su:'su',gol:'gol'})[c.id]||'yer'}">İşaretlerime ekle</button></div>`
     ).addTo(catLayers[c.id]); n++;
   });
   toast(n ? n+' yer bulundu' : 'Bu bölgede kayıtlı yer bulunamadı');
@@ -168,16 +191,19 @@ function matches(id, t){
     case 'gorulecek': return /^(attraction|viewpoint)$/.test(t.tourism) || /^(waterfall|cave_entrance|spring)$/.test(t.natural);
     case 'otel': return /^(hotel|guest_house|hostel|motel|chalet)$/.test(t.tourism);
     case 'restoran': return t.amenity==='restaurant';
+    case 'gol': return (t.natural==='water' && /^(lake|reservoir|pond|lagoon|oxbow)$/.test(t.water)) || t.landuse==='reservoir' || t.waterway==='dam';
     case 'su': return t.amenity==='drinking_water' || t.man_made==='water_well';
   }
 }
 map.on('popupopen', e => {
+  const ib = e.popup.getElement().querySelector('[data-il]');
+  if (ib) ib.onclick = () => { map.closePopup(); ilSec.value = ib.dataset.il; renderBilgi(); document.querySelector('.tabs [data-v=bilgi]').click(); };
   const btn = e.popup.getElement().querySelector('[data-save]'); if(!btn) return;
   btn.onclick = () => { const [la,lo]=btn.dataset.save.split(',').map(Number); addPin([la,lo], btn.dataset.name, '', btn.dataset.tip||'yer'); map.closePopup(); toast('İşaretlerinize eklendi'); };
 });
 
 // ---------- işaretlerim ----------
-const PIN_TYPES = {kamp:['Kamp yeri','#2e7d32','kamp'], yemek:['Restoran / yemek','#c62828','restoran'], otel:['Otel / konaklama','#1565c0','otel'], tarih:['Tarihi yer','#8d4e2a','tarih'], yer:['Güzel yer','#6a1b9a','gorulecek'], su:['Su kaynağı','#0288d1','su'], arac:['Aracım','#37474f','arac'], tehlike:['Tehlike','#e8742a','tehlike'], diger:['Diğer','#795548','diger']};
+const PIN_TYPES = {kamp:['Kamp yeri','#2e7d32','kamp'], yemek:['Restoran / yemek','#c62828','restoran'], otel:['Otel / konaklama','#1565c0','otel'], tarih:['Tarihi yer','#8d4e2a','tarih'], yer:['Güzel yer','#6a1b9a','gorulecek'], su:['Su kaynağı','#0288d1','su'], gol:['Göl / gölet','#00838f','gol'], arac:['Aracım','#37474f','arac'], tehlike:['Tehlike','#e8742a','tehlike'], diger:['Diğer','#795548','diger']};
 let pins = load('pins', []);
 const pinLayer = L.layerGroup().addTo(map);
 function pinIcon(t){ const P=PIN_TYPES[t]||PIN_TYPES.diger; return L.divIcon({className:'', html:`<div class="pin-ic" style="background:${P[1]}"><span>${svgIc(P[2],18)}</span></div>`, iconSize:[34,34], iconAnchor:[17,40], popupAnchor:[0,-36]}); }

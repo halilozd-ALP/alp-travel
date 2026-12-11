@@ -14,3 +14,4 @@ Türkiye için ücretsiz kamp ve gezi uygulaması: harita, kamp alanları, tarih
 - [Leaflet](https://github.com/Leaflet/Leaflet) harita kütüphanesi
 - [OpenStreetMap](https://www.openstreetmap.org) haritası ve yer verileri (Overpass, Nominatim)
 - [OpenTopoMap](https://opentopomap.org) doğa/yükselti haritası
+- [tr-geojson](https://github.com/cihadturhan/tr-geojson) il sınırları

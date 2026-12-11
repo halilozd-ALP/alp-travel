@@ -111,3 +111,4 @@ body.sahra #map{filter:brightness(.85) contrast(1.15)}
 .compass{margin-bottom:48px}
 .back-txt b{font-size:24px;line-height:1.2}
 .sheet textarea{font-family:inherit}
+.il-ad{font-size:12px;font-weight:700;color:#7a2a10;text-align:center;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:nowrap;pointer-events:none}
