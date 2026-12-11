@@ -1,0 +1,458 @@
+(function(){
+'use strict';
+// ---------- yardımcılar ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){ toast('Hafıza dolu, kaydedilemedi'); } };
+const R = 6371000, rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
+function dist(a, b){ const dLat=rad(b[0]-a[0]), dLon=rad(b[1]-a[1]); const x=Math.sin(dLat/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLon/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
+function bearing(a, b){ const y=Math.sin(rad(b[1]-a[1]))*Math.cos(rad(b[0])); const x=Math.cos(rad(a[0]))*Math.sin(rad(b[0]))-Math.sin(rad(a[0]))*Math.cos(rad(b[0]))*Math.cos(rad(b[1]-a[1])); return (deg(Math.atan2(y,x))+360)%360; }
+const fmtD = m => m < 1000 ? Math.round(m)+' m' : (m/1000).toFixed(2).replace('.',',')+' km';
+const fmtT = s => { s=Math.floor(s/1000); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60; return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0'); };
+const dirName = b => ['Kuzey','Kuzeydoğu','Doğu','Güneydoğu','Güney','Güneybatı','Batı','Kuzeybatı'][Math.round(b/45)%8];
+const fmtDate = t => new Date(t).toLocaleString('tr-TR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+let toastT;
+function toast(msg, ms=2600){ const t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true, ms); }
+function modal(title, html, btns){
+  $('mTitle').textContent = title; $('mBody').innerHTML = html; const b = $('mBtns'); b.innerHTML='';
+  btns.forEach(([txt, cls, fn]) => { const e=document.createElement('button'); e.className='big '+(cls||''); e.textContent=txt; e.onclick=()=>{ if(fn && fn()===false) return; $('modal').hidden=true; }; b.appendChild(e); });
+  b.className = 'row ' + (btns.length>1?'two':''); $('modal').hidden=false;
+}
+$('modal').addEventListener('click', e => { if(e.target.id==='modal') $('modal').hidden=true; });
+function download(name, text, type){
+  const blob = new Blob([text], {type}); const file = new File([blob], name, {type});
+  if (navigator.canShare && navigator.canShare({files:[file]})) { navigator.share({files:[file], title:name}).catch(()=>{}); return; }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},1000);
+}
+
+// ---------- sekmeler ----------
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on', x===b));
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id==='v-'+b.dataset.v));
+  if (b.dataset.v==='harita') setTimeout(()=>map.invalidateSize(), 50);
+  if (b.dataset.v==='isaret') renderPins();
+  if (b.dataset.v==='iz') renderTracks();
+  if (b.dataset.v==='magara') { startCompass(); drawCave(); }
+});
+
+// ---------- harita ----------
+const startView = load('view', {c:[39.0,35.2], z:6});
+const map = L.map('map', {zoomControl:false, attributionControl:true}).setView(startView.c, startView.z);
+L.control.zoom({position:'bottomleft'}).addTo(map);
+const LAYERS = {
+  'Standart': {url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png', max:19, attr:'© OpenStreetMap'},
+  'Doğa / Yükselti': {url:'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', max:17, attr:'© OpenStreetMap, SRTM | © OpenTopoMap'},
+  'Uydu': {url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max:19, attr:'© Esri'}
+};
+let layerName = load('layer','Standart'); if(!LAYERS[layerName]) layerName='Standart';
+let base;
+function setLayer(n){ if(base) map.removeLayer(base); layerName=n; save('layer',n); const L1=LAYERS[n]; base=L.tileLayer(L1.url,{maxZoom:L1.max, attribution:L1.attr, subdomains:'abc', crossOrigin:true}).addTo(map); base.bringToBack(); }
+setLayer(layerName);
+map.on('moveend', ()=>save('view',{c:[map.getCenter().lat,map.getCenter().lng], z:map.getZoom()}));
+$('btnLayers').onclick = () => modal('Harita türü', Object.keys(LAYERS).map(n=>`<button class="big opt ${n===layerName?'on':''}" data-l="${esc(n)}">${esc(n)}</button>`).join('')+'<p class="muted">Ormanda ve dağda "Doğa / Yükselti" haritası patikaları ve yükseklik eğrilerini gösterir.</p>', [['Kapat']]);
+$('mBody').addEventListener('click', e => { const n=e.target.dataset && e.target.dataset.l; if(n){ setLayer(n); $('modal').hidden=true; } });
+
+// ---------- konum ----------
+let me = null, meAcc = 0, meMarker = null, meCircle = null, watchId = null, follow = false;
+const meIcon = L.divIcon({className:'', html:'<div class="me-dot"></div>', iconSize:[18,18], iconAnchor:[9,9]});
+function startWatch(){
+  if (watchId!==null) return true;
+  if (!navigator.geolocation){ toast('Bu cihazda konum yok'); return false; }
+  watchId = navigator.geolocation.watchPosition(onPos, err => {
+    toast(err.code===1 ? 'Konum izni verilmedi. Telefon ayarlarından tarayıcıya konum izni verin.' : 'Konum alınamıyor, açık bir alana çıkın', 4000);
+  }, {enableHighAccuracy:true, maximumAge:2000, timeout:30000});
+  return true;
+}
+function onPos(p){
+  me = [p.coords.latitude, p.coords.longitude]; meAcc = p.coords.accuracy;
+  if (!meMarker){ meMarker=L.marker(me,{icon:meIcon, zIndexOffset:1000}).addTo(map); meCircle=L.circle(me,{radius:meAcc, color:'#1a73e8', weight:1, fillOpacity:.08}).addTo(map); }
+  else { meMarker.setLatLng(me); meCircle.setLatLng(me).setRadius(meAcc); }
+  if (follow) map.setView(me, Math.max(map.getZoom(), 15));
+  $('stAcc').textContent = '±'+Math.round(meAcc)+' m';
+  if (rec) addTrackPoint(p);
+  if (backOn) updateBack();
+}
+$('btnLocate').onclick = () => {
+  if (!startWatch()) return;
+  follow = !follow; $('btnLocate').classList.toggle('on', follow);
+  if (me && follow) map.setView(me, Math.max(map.getZoom(),15));
+  else if (!me) toast('Konum aranıyor...');
+};
+map.on('dragstart', ()=>{ if(follow){ follow=false; $('btnLocate').classList.remove('on'); } });
+
+// ---------- yerler (OpenStreetMap / Overpass) ----------
+const CATS = [
+  {id:'kamp', ad:'Kamp alanı', renk:'#2e7d32', q:['nwr["tourism"~"^(camp_site|caravan_site)$"]']},
+  {id:'tarih', ad:'Tarihi yer', renk:'#8d4e2a', q:['nwr["historic"~"^(castle|ruins|archaeological_site|monument|fort|tomb|city_gate)$"]','nwr["tourism"="museum"]']},
+  {id:'gorulecek', ad:'Görülecek yer', renk:'#6a1b9a', q:['nwr["tourism"~"^(attraction|viewpoint)$"]','nwr["natural"~"^(waterfall|cave_entrance|spring)$"]']},
+  {id:'otel', ad:'Otel / pansiyon', renk:'#1565c0', q:['nwr["tourism"~"^(hotel|guest_house|hostel|motel|chalet)$"]']},
+  {id:'restoran', ad:'Restoran', renk:'#c62828', q:['nwr["amenity"="restaurant"]']},
+  {id:'su', ad:'Su / çeşme', renk:'#0288d1', q:['nwr["amenity"="drinking_water"]','nwr["man_made"="water_well"]']}
+];
+let catOn = load('cats', ['kamp','tarih','gorulecek']);
+const catLayers = {}; CATS.forEach(c => catLayers[c.id] = L.layerGroup().addTo(map));
+function renderChips(){
+  $('chips').innerHTML = '<button class="chip search" id="chipSearch">Bu bölgede ara</button>' +
+    CATS.map(c=>`<button class="chip ${catOn.includes(c.id)?'on':''}" data-c="${c.id}"><i style="background:${c.renk}"></i>${c.ad}</button>`).join('');
+}
+renderChips();
+$('chips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  if (b.id==='chipSearch') return searchPlaces();
+  const id=b.dataset.c; catOn = catOn.includes(id) ? catOn.filter(x=>x!==id) : catOn.concat(id); save('cats',catOn); renderChips();
+  CATS.forEach(c => { if(catOn.includes(c.id)) map.addLayer(catLayers[c.id]); else map.removeLayer(catLayers[c.id]); });
+  if (catOn.includes(id) && map.getZoom()>=10) searchPlaces();
+});
+CATS.forEach(c => { if(!catOn.includes(c.id)) map.removeLayer(catLayers[c.id]); });
+const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+let searching = false;
+async function searchPlaces(){
+  if (searching) return;
+  if (map.getZoom() < 10){ toast('Aramak için haritayı biraz daha yakınlaştırın (bir ilçe büyüklüğüne)'); return; }
+  const act = CATS.filter(c=>catOn.includes(c.id)); if(!act.length){ toast('Önce bir kategori seçin'); return; }
+  const b = map.getBounds(), bb = [b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(4)).join(',');
+  const q = `[out:json][timeout:25];(${act.map(c=>c.q.map(s=>s+'('+bb+');').join('')).join('')});out center 400;`;
+  searching = true; toast('Yerler aranıyor...', 20000);
+  let data = null;
+  for (const u of OVERPASS){ try { const r = await fetch(u, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}}); if(r.ok){ data = await r.json(); break; } } catch(e){} }
+  searching = false;
+  if (!data){ toast('İnternet yok veya sunucu yoğun. Biraz sonra tekrar deneyin.', 4000); return; }
+  act.forEach(c=>catLayers[c.id].clearLayers());
+  let n = 0;
+  data.elements.forEach(el => {
+    const t = el.tags||{}, ll = el.lat!=null ? [el.lat,el.lon] : (el.center ? [el.center.lat, el.center.lon] : null); if(!ll) return;
+    const c = act.find(c => matches(c.id, t)); if(!c) return;
+    const name = t['name:tr'] || t.name || c.ad;
+    const extra = [t.description, t.opening_hours && ('Açık: '+t.opening_hours), t.phone && ('Tel: '+t.phone), t.website, t.fee==='no'&&'Ücretsiz', t.drinking_water==='yes'&&'İçme suyu var', t.toilets==='yes'&&'Tuvalet var'].filter(Boolean).map(esc).join('<br>');
+    L.circleMarker(ll, {radius:8, color:'#fff', weight:2, fillColor:c.renk, fillOpacity:1}).bindPopup(
+      `<b>${esc(name)}</b><br><small>${esc(c.ad)}</small>${extra?'<br>'+extra:''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Yol tarifi</a><button data-save="${ll[0]},${ll[1]}" data-name="${esc(name)}">İşaretlerime ekle</button></div>`
+    ).addTo(catLayers[c.id]); n++;
+  });
+  toast(n ? n+' yer bulundu' : 'Bu bölgede kayıtlı yer bulunamadı');
+}
+function matches(id, t){
+  switch(id){
+    case 'kamp': return /^(camp_site|caravan_site)$/.test(t.tourism);
+    case 'tarih': return !!t.historic || t.tourism==='museum';
+    case 'gorulecek': return /^(attraction|viewpoint)$/.test(t.tourism) || /^(waterfall|cave_entrance|spring)$/.test(t.natural);
+    case 'otel': return /^(hotel|guest_house|hostel|motel|chalet)$/.test(t.tourism);
+    case 'restoran': return t.amenity==='restaurant';
+    case 'su': return t.amenity==='drinking_water' || t.man_made==='water_well';
+  }
+}
+map.on('popupopen', e => {
+  const btn = e.popup.getElement().querySelector('[data-save]'); if(!btn) return;
+  btn.onclick = () => { const [la,lo]=btn.dataset.save.split(',').map(Number); addPin([la,lo], btn.dataset.name, '', 'yer'); map.closePopup(); toast('İşaretlerinize eklendi'); };
+});
+
+// ---------- işaretlerim ----------
+const PIN_TYPES = {kamp:['Kamp yeri','#2e7d32'], yer:['Güzel yer','#6a1b9a'], su:['Su kaynağı','#0288d1'], yemek:['Yemek','#c62828'], arac:['Aracım','#37474f'], tehlike:['Tehlike','#e8742a'], diger:['Diğer','#795548']};
+let pins = load('pins', []);
+const pinLayer = L.layerGroup().addTo(map);
+function pinIcon(t){ const c=(PIN_TYPES[t]||PIN_TYPES.diger)[1]; return L.divIcon({className:'', html:`<div class="pin-ic" style="background:${c}"></div>`, iconSize:[26,26], iconAnchor:[13,30], popupAnchor:[0,-28]}); }
+function drawPins(){
+  pinLayer.clearLayers();
+  pins.forEach(p => L.marker(p.ll, {icon:pinIcon(p.tip)}).bindPopup(`<b>${esc(p.ad)}</b><br><small>${esc((PIN_TYPES[p.tip]||PIN_TYPES.diger)[0])} · ${fmtDate(p.t)}</small>${p.not?'<br>'+esc(p.not):''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${p.ll[0]},${p.ll[1]}" target="_blank" rel="noopener">Yol tarifi</a></div>`).addTo(pinLayer));
+}
+function addPin(ll, ad, not, tip){ pins.unshift({id:Date.now()+''+Math.random().toString(36).slice(2,6), ll:[+ll[0].toFixed(6), +ll[1].toFixed(6)], ad:ad||'İşaret', not:not||'', tip:tip||'diger', t:Date.now()}); save('pins',pins); drawPins(); }
+drawPins();
+let pinMode = false;
+$('btnPin').onclick = () => {
+  if (!pinMode){
+    pinMode = true; $('cross').hidden = false; $('btnPin').textContent='Buraya koy'; $('btnPin').classList.add('on');
+    if (me) map.setView(me, Math.max(map.getZoom(),15));
+    toast('Haritayı kaydırıp ortadaki halkayı istediğiniz yere getirin, sonra "Buraya koy"a basın', 4500);
+  } else {
+    const c = map.getCenter(); pinMode=false; $('cross').hidden=true; $('btnPin').textContent='+ İşaret'; $('btnPin').classList.remove('on');
+    pinForm([c.lat, c.lng]);
+  }
+};
+function pinForm(ll){
+  modal('Yeni işaret', `<input type="text" id="fAd" placeholder="Ad (ör. Göl kenarı kamp)" maxlength="60"><select id="fTip">${Object.entries(PIN_TYPES).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')}</select><textarea id="fNot" placeholder="Not (isteğe bağlı)"></textarea><p class="muted">${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}</p>`,
+    [['Vazgeç'], ['Kaydet','green', ()=>{ addPin(ll, $('fAd').value.trim(), $('fNot').value.trim(), $('fTip').value); toast('İşaret kaydedildi'); }]]);
+  setTimeout(()=>$('fAd').focus(), 100);
+}
+function renderPins(){
+  $('pinList').innerHTML = pins.length ? pins.map(p=>`<li><div class="t">${esc(p.ad)}</div><div class="s">${esc((PIN_TYPES[p.tip]||PIN_TYPES.diger)[0])} · ${fmtDate(p.t)}${me?' · '+fmtD(dist(me,p.ll))+' uzakta':''}</div>${p.not?`<div>${esc(p.not)}</div>`:''}<div class="a"><button class="small" data-go="${p.id}">Haritada göster</button><button class="small" data-del="${p.id}">Sil</button></div></li>`).join('') : '<li class="muted">Henüz işaret yok. Haritada "+ İşaret" düğmesine basın.</li>';
+}
+$('pinList').addEventListener('click', e => {
+  const go=e.target.dataset.go, del=e.target.dataset.del;
+  if (go){ const p=pins.find(x=>x.id===go); if(p){ document.querySelector('.tabs [data-v=harita]').click(); map.setView(p.ll, 16); } }
+  if (del){ const p=pins.find(x=>x.id===del); modal('Silinsin mi?', `<p>${esc(p&&p.ad)}</p>`, [['Vazgeç'],['Sil','red',()=>{ pins=pins.filter(x=>x.id!==del); save('pins',pins); drawPins(); renderPins(); }]]); }
+});
+$('btnExport').onclick = () => download('kamp-isaretlerim.json', JSON.stringify({uygulama:'ALP TRAVEL', isaretler:pins, izler:tracks}, null, 1), 'application/json');
+$('fileImport').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return; const txt = await f.text(); e.target.value='';
+  try {
+    let addP=0, addT=0;
+    if (/^\s*</.test(txt)) { // GPX
+      const x = new DOMParser().parseFromString(txt,'application/xml');
+      x.querySelectorAll('wpt').forEach(w=>{ addPin([+w.getAttribute('lat'),+w.getAttribute('lon')], (w.querySelector('name')||{}).textContent||'İşaret', (w.querySelector('desc')||{}).textContent||'', 'diger'); addP++; });
+      const pts=[...x.querySelectorAll('trkpt')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon'),0]);
+      if (pts.length>1){ tracks.unshift({id:'i'+Date.now(), ad:f.name.replace(/\.gpx$/i,''), t:Date.now(), dur:0, dist:lineDist(pts), pts}); addT++; }
+    } else {
+      const d = JSON.parse(txt);
+      (d.isaretler||[]).forEach(p=>{ if(Array.isArray(p.ll) && !pins.some(q=>q.id===p.id)){ pins.push({id:String(p.id), ll:[+p.ll[0],+p.ll[1]], ad:String(p.ad||'İşaret').slice(0,60), not:String(p.not||'').slice(0,500), tip:PIN_TYPES[p.tip]?p.tip:'diger', t:+p.t||Date.now()}); addP++; } });
+      (d.izler||[]).forEach(t=>{ if(Array.isArray(t.pts) && !tracks.some(q=>q.id===t.id)){ tracks.push({id:String(t.id), ad:String(t.ad||'İz').slice(0,60), t:+t.t||Date.now(), dur:+t.dur||0, dist:+t.dist||0, pts:t.pts.map(p=>[+p[0],+p[1],+p[2]||0])}); addT++; } });
+    }
+    save('pins',pins); save('tracks',tracks); drawPins(); renderPins(); toast(addP+' işaret, '+addT+' iz eklendi', 3500);
+  } catch(err){ toast('Dosya okunamadı'); }
+};
+
+// ---------- iz kaydı ----------
+let tracks = load('tracks', []);
+let rec = null; // {t, pts:[[lat,lon,time]], dist}
+let recLine = null, startMk = null, recTimer = null, wakeLock = null;
+const trackLayer = L.layerGroup().addTo(map);
+const lineDist = pts => pts.reduce((s,p,i)=> i? s+dist(pts[i-1],p) : 0, 0);
+const saved = load('recNow', null); // uygulama kapanırsa kaldığı yerden
+if (saved && saved.pts) { rec = saved; setTimeout(()=>{ startWatch(); resumeRecUI(); toast('Yarım kalan iz kaydı devam ediyor'); }, 300); }
+async function keepAwake(){ try { if('wakeLock' in navigator){ wakeLock = await navigator.wakeLock.request('screen'); } } catch(e){} }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && (rec||cave||sahra) ) keepAwake(); });
+function resumeRecUI(){
+  $('btnRec').textContent='Kaydı bitir'; $('btnRec').className='big red'; $('recBadge').hidden=false;
+  if (!recLine) recLine = L.polyline(rec.pts.map(p=>[p[0],p[1]]), {color:'#e8742a', weight:5}).addTo(trackLayer);
+  if (!startMk && rec.pts[0]) startMk = L.circleMarker(rec.pts[0], {radius:9, color:'#fff', weight:3, fillColor:'#2e7d32', fillOpacity:1}).bindPopup('Başlangıç').addTo(trackLayer);
+  clearInterval(recTimer); recTimer = setInterval(updRecStats, 1000); updRecStats(); keepAwake();
+}
+function updRecStats(){ if(!rec) return; $('stDist').textContent=fmtD(rec.dist); $('stTime').textContent=fmtT(Date.now()-rec.t); $('recBadgeTxt').textContent=fmtD(rec.dist); }
+function addTrackPoint(p){
+  if (p.coords.accuracy > 50) return; // kötü ölçümleri at
+  const pt = [+p.coords.latitude.toFixed(6), +p.coords.longitude.toFixed(6), Date.now()];
+  const last = rec.pts[rec.pts.length-1];
+  if (last){ const d = dist(last, pt); if (d < Math.max(5, p.coords.accuracy/2)) return; rec.dist += d; }
+  rec.pts.push(pt); recLine.addLatLng([pt[0],pt[1]]);
+  if (!startMk) startMk = L.circleMarker(pt, {radius:9, color:'#fff', weight:3, fillColor:'#2e7d32', fillOpacity:1}).bindPopup('Başlangıç').addTo(trackLayer);
+  save('recNow', rec);
+}
+$('btnRec').onclick = () => {
+  if (!rec){
+    if (!startWatch()) return;
+    rec = {t:Date.now(), pts:[], dist:0}; trackLayer.clearLayers(); recLine=null; startMk=null;
+    if (me && meAcc<=50) rec.pts.push([me[0],me[1],Date.now()]);
+    save('recNow', rec); resumeRecUI(); toast('İz kaydı başladı. İyi yürüyüşler!');
+  } else {
+    modal('Kaydı bitir', `<input type="text" id="fTr" placeholder="İz adı" value="${esc('Yürüyüş '+fmtDate(rec.t))}" maxlength="60"><p class="muted">${fmtD(rec.dist)} · ${fmtT(Date.now()-rec.t)}</p>`,
+      [['Devam et'], ['Kaydet ve bitir','green', ()=>{
+        if (rec.pts.length>1) tracks.unshift({id:'i'+rec.t, ad:$('fTr').value.trim()||'İz', t:rec.t, dur:Date.now()-rec.t, dist:rec.dist, pts:rec.pts});
+        save('tracks',tracks); rec=null; localStorage.removeItem('recNow'); clearInterval(recTimer);
+        $('btnRec').textContent='İz kaydını başlat'; $('btnRec').className='big green'; $('recBadge').hidden=true;
+        if (wakeLock){ wakeLock.release().catch(()=>{}); wakeLock=null; } renderTracks(); toast('İz kaydedildi');
+      }]]);
+  }
+};
+function renderTracks(){
+  $('trackList').innerHTML = tracks.length ? tracks.map(t=>`<li><div class="t">${esc(t.ad)}</div><div class="s">${fmtDate(t.t)} · ${fmtD(t.dist)}${t.dur?' · '+fmtT(t.dur):''}</div><div class="a"><button class="small" data-show="${t.id}">Haritada göster</button><button class="small" data-follow="${t.id}">Bu izden geri dön</button><button class="small" data-gpx="${t.id}">GPX</button><button class="small" data-tdel="${t.id}">Sil</button></div></li>`).join('') : '<li class="muted">Henüz kayıtlı iz yok.</li>';
+}
+$('trackList').addEventListener('click', e => {
+  const d = e.target.dataset, id = d.show||d.follow||d.gpx||d.tdel; if(!id) return; const t = tracks.find(x=>x.id===id); if(!t) return;
+  if (d.show){ showTrack(t); document.querySelector('.tabs [data-v=harita]').click(); }
+  if (d.follow){ showTrack(t); backTrack = t.pts; startBack(); }
+  if (d.gpx) download(t.ad.replace(/[^\wçğıöşüÇĞİÖŞÜ -]/g,'')+'.gpx', toGPX(t), 'application/gpx+xml');
+  if (d.tdel) modal('İz silinsin mi?', `<p>${esc(t.ad)}</p>`, [['Vazgeç'],['Sil','red',()=>{ tracks=tracks.filter(x=>x.id!==id); save('tracks',tracks); renderTracks(); }]]);
+});
+function showTrack(t){
+  if (rec) { toast('Kayıt sürerken başka iz gösterilemez'); return; }
+  trackLayer.clearLayers(); const l = L.polyline(t.pts.map(p=>[p[0],p[1]]), {color:'#e8742a', weight:5}).addTo(trackLayer);
+  L.circleMarker(t.pts[0], {radius:9, color:'#fff', weight:3, fillColor:'#2e7d32', fillOpacity:1}).bindPopup('Başlangıç').addTo(trackLayer);
+  setTimeout(()=>map.fitBounds(l.getBounds(), {padding:[40,40]}), 80);
+}
+const toGPX = t => `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="ALP TRAVEL" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(t.ad)}</name><trkseg>${t.pts.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}">${p[2]?`<time>${new Date(p[2]).toISOString()}</time>`:''}</trkpt>`).join('')}</trkseg></trk></gpx>`;
+
+// "Buraya not bırak": iz üzerinde nokta işareti
+$('btnMark').onclick = () => {
+  if (!me){ startWatch(); toast('Önce konum bulunmalı, birkaç saniye bekleyin'); return; }
+  pinForm(me);
+};
+
+// ---------- geri dön ----------
+let backOn = false, backTrack = null, heading = null;
+function startBack(){
+  if (!backTrack || backTrack.length<1){ toast('Önce iz kaydı yapın veya kayıtlı bir iz seçin'); return; }
+  startWatch(); startCompass(); backOn = true; $('backBox').hidden=false; $('btnBack').classList.add('on');
+  document.querySelector('.tabs [data-v=iz]').click(); updateBack(); keepAwake();
+}
+$('btnBack').onclick = () => { if (backOn) return stopBack(); backTrack = rec ? rec.pts : (tracks[0] && tracks[0].pts); startBack(); };
+$('btnBackStop').onclick = () => stopBack();
+function stopBack(){ backOn=false; $('backBox').hidden=true; $('btnBack').classList.remove('on'); }
+function updateBack(){
+  if (!backOn) return;
+  if (!me){ $('backDist').textContent='Konum aranıyor'; return; }
+  const pts = backTrack, start = pts[0];
+  // en yakın iz noktasını bul, oradan başlangıca doğru biraz ilerideki noktayı hedefle
+  let best=0, bd=Infinity; pts.forEach((p,i)=>{ const d=dist(me,p); if(d<bd){bd=d;best=i;} });
+  let target = start, hint = 'Başlangıç noktasına';
+  if (bd > 40){ target = pts[best]; hint = 'İzinizden uzaklaştınız. Önce en yakın iz noktasına gidin'; }
+  else { let acc=0, i=best; while(i>0 && acc<30){ acc+=dist(pts[i],pts[i-1]); i--; } target = pts[i]; hint = 'İzi takip edin. Başlangıca kalan: '+fmtD(lineDist(pts.slice(0,best+1))); }
+  const d = dist(me, start), b = bearing(me, target);
+  $('backDist').textContent = d < 20 ? 'Başlangıca vardınız' : fmtD(d);
+  $('backHint').textContent = hint + ' (kuş uçuşu: ' + fmtD(d) + ')';
+  const rot = heading==null ? b : b - heading;
+  $('arrow').style.transform = `rotate(${rot}deg)`;
+  $('backComp').textContent = heading==null ? `Ok kuzeye göre: ${dirName(b)} (${Math.round(b)}°). Telefonu kuzeye çevirin.` : `Yön: ${dirName(b)} (${Math.round(b)}°)`;
+}
+
+// ---------- pusula ----------
+let compassOn = false;
+function startCompass(){
+  if (compassOn) return; compassOn = true;
+  const handler = e => {
+    let h = null;
+    if (e.webkitCompassHeading != null) h = e.webkitCompassHeading;
+    else if (e.absolute && e.alpha != null) h = 360 - e.alpha;
+    if (h == null) return;
+    h = (h + (screen.orientation && screen.orientation.angle || 0)) % 360;
+    heading = h; $('needle').style.transform = `rotate(${-h}deg)`; $('cdeg').textContent = Math.round(h)+'° '+dirName(h);
+    if (backOn) updateBack();
+  };
+  const go = () => { window.addEventListener('deviceorientationabsolute', handler); window.addEventListener('deviceorientation', handler); };
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+    // iPhone: izin bir dokunuşla istenmeli
+    const ask = () => DeviceOrientationEvent.requestPermission().then(r=>{ if(r==='granted') go(); else toast('Pusula izni verilmedi'); }).catch(()=>{});
+    ask(); document.addEventListener('click', function once(){ ask(); document.removeEventListener('click', once); }, {once:true});
+  } else go();
+}
+
+// ---------- mağara modu (adım + pusula) ----------
+let cave = load('caveNow', null); // {t, segs:[{h,steps,note}], cur:{steps}}
+let motionOn = false, lastPeak = 0, accAvg = 9.8;
+function caveSave(){ save('caveNow', cave); }
+function startMotion(){
+  if (motionOn) return; motionOn = true;
+  const onM = e => {
+    if (!cave) return; const a = e.accelerationIncludingGravity; if(!a || a.x==null) return;
+    const m = Math.sqrt(a.x*a.x + a.y*a.y + a.z*a.z); accAvg = accAvg*0.9 + m*0.1;
+    const now = Date.now();
+    if (m - accAvg > 1.6 && now - lastPeak > 330){ lastPeak = now; cave.cur.steps++; caveUI(); if(cave.cur.steps%5===0) caveSave(); }
+  };
+  const go = () => window.addEventListener('devicemotion', onM);
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().then(r=>{ if(r==='granted') go(); }).catch(()=>{});
+  else go();
+}
+function caveUI(){
+  const segs = cave ? cave.segs : [], cur = cave ? cave.cur.steps : 0;
+  $('cvSteps').textContent = cur; $('cvSegs').textContent = segs.length;
+  $('cvTotal').textContent = segs.reduce((s,x)=>s+x.steps,0) + cur;
+  $('btnCave').textContent = cave ? 'Mağaradan çıktım (bitir)' : 'Mağara kaydını başlat'; $('btnCave').className = 'big ' + (cave?'red':'green');
+  // çıkış talimatı: ters sıra, ters yön
+  const all = cave ? segs.concat(cave.cur.steps ? [{h: heading==null?null:Math.round(heading), steps: cave.cur.steps, cur:true}] : []) : [];
+  $('caveReturn').innerHTML = all.length ? all.slice().reverse().map(s => {
+    const rb = s.h==null ? null : (s.h+180)%360;
+    return `<li><div><b>${s.steps} adım</b> ${rb==null?'(yön yok)':`${dirName(rb)} yönüne (${rb}°)`}${s.note?`<div class="s">Not: ${esc(s.note)}</div>`:''}</div></li>`;
+  }).join('') + '<li><div><b>Giriş</b></div></li>' : '<li class="muted">Henüz kayıt yok.</li>';
+  drawCave();
+}
+function drawCave(){
+  const cv = $('caveCanvas'), ctx = cv.getContext('2d'); const W = cv.width, H = cv.height; ctx.clearRect(0,0,W,H);
+  const segs = cave ? cave.segs.concat([{h:heading==null?0:heading, steps:cave.cur.steps}]) : [];
+  if (!segs.length){ ctx.fillStyle='#888'; ctx.font='22px system-ui'; ctx.textAlign='center'; ctx.fillText('Mağara krokisi burada çizilecek', W/2, H/2); return; }
+  let x=0,y=0; const P=[[0,0]]; segs.forEach(s=>{ if(s.h==null) return; x+=Math.sin(rad(s.h))*s.steps; y-=Math.cos(rad(s.h))*s.steps; P.push([x,y]); });
+  const xs=P.map(p=>p[0]), ys=P.map(p=>p[1]); const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys);
+  const sc = Math.min((W-60)/Math.max(1,maxX-minX), (H-60)/Math.max(1,maxY-minY), 6);
+  const tx = p => [30 + (p[0]-minX)*sc + ((W-60)-(maxX-minX)*sc)/2, 30 + (p[1]-minY)*sc + ((H-60)-(maxY-minY)*sc)/2];
+  ctx.strokeStyle='#e8742a'; ctx.lineWidth=5; ctx.lineJoin='round'; ctx.beginPath(); P.forEach((p,i)=>{ const [a,b]=tx(p); i?ctx.lineTo(a,b):ctx.moveTo(a,b); }); ctx.stroke();
+  const [sx,sy]=tx(P[0]); ctx.fillStyle='#2e7d32'; ctx.beginPath(); ctx.arc(sx,sy,10,0,7); ctx.fill();
+  const [ex,ey]=tx(P[P.length-1]); ctx.fillStyle='#1a73e8'; ctx.beginPath(); ctx.arc(ex,ey,9,0,7); ctx.fill();
+  ctx.fillStyle='#888'; ctx.font='18px system-ui'; ctx.textAlign='left'; ctx.fillText('Yeşil: giriş   Mavi: siz   Yukarısı kuzey', 12, H-10);
+}
+$('btnCave').onclick = () => {
+  if (!cave){
+    startCompass(); startMotion(); cave = {t:Date.now(), segs:[], cur:{steps:0}}; caveSave(); caveUI(); keepAwake();
+    toast('Kayıt başladı. Telefonu elinizde düz tutarak yürüyün.', 4000);
+    if (me) addPin(me, 'Mağara girişi', fmtDate(Date.now()), 'tehlike');
+  } else modal('Mağara kaydı bitsin mi?', '<p>Çıkış talimatları silinecek. Mağaradan çıktıysanız bitirin.</p>', [['Vazgeç'],['Bitir','red',()=>{ cave=null; localStorage.removeItem('caveNow'); caveUI(); }]]);
+};
+$('btnStep').onclick = () => { if(!cave) return toast('Önce kaydı başlatın'); cave.cur.steps++; caveSave(); caveUI(); };
+$('btnTurn').onclick = () => {
+  if (!cave) return toast('Önce kaydı başlatın');
+  if (!cave.cur.steps) return toast('Bu bölümde henüz adım yok');
+  modal('Dönemeç', `<p>Az önce yürüdüğünüz bölüm: <b>${cave.cur.steps} adım</b>, ${heading==null?'yön bilinmiyor':dirName(heading)+' ('+Math.round(heading)+'°)'}</p><input type="text" id="fSteps" inputmode="numeric" value="${cave.cur.steps}"><input type="text" id="fCnote" placeholder="Not: ör. büyük kaya, sağ kol">`,
+    [['Vazgeç'],['Kaydet','green',()=>{ cave.segs.push({h: heading==null?null:Math.round(heading), steps: Math.max(0,parseInt($('fSteps').value)||cave.cur.steps), note: $('fCnote').value.trim()}); cave.cur.steps=0; caveSave(); caveUI(); }]]);
+};
+$('btnCaveNote').onclick = () => { if(!cave) return toast('Önce kaydı başlatın'); $('btnTurn').click(); };
+if (cave) { setTimeout(()=>{ startMotion(); caveUI(); }, 200); }
+
+// ---------- çevrimdışı harita indir ----------
+function tileXY(lat, lon, z){ const n=2**z; return [Math.floor((lon+180)/360*n), Math.floor((1-Math.log(Math.tan(rad(lat))+1/Math.cos(rad(lat)))/Math.PI)/2*n)]; }
+$('btnOffline').onclick = () => {
+  const z0 = map.getZoom(); if (z0 < 11) return toast('Önce kamp yapacağınız bölgeye yakınlaşın');
+  const b = map.getBounds(), L1 = LAYERS[layerName]; const zMax = Math.min(L1.max, z0+3, 17); const urls=[];
+  for (let z=z0; z<=zMax; z++){ const [x1,y1]=tileXY(b.getNorth(),b.getWest(),z), [x2,y2]=tileXY(b.getSouth(),b.getEast(),z);
+    for(let x=x1;x<=x2;x++) for(let y=y1;y<=y2;y++) urls.push(L1.url.replace('{s}','abc'[(x+y)%3]).replace('{z}',z).replace('{x}',x).replace('{y}',y)); }
+  if (urls.length > 800) return toast('Alan çok büyük. Biraz daha yakınlaşıp tekrar deneyin.', 3500);
+  modal('Bu bölgeyi çevrimdışı kaydet', `<p>Ekrandaki alan ${urls.length} parça olarak telefona kaydedilecek (${layerName} haritası). İnternet yokken de bu alanı görebilirsiniz. Wi-Fi ile yapmanız önerilir.</p>`,
+    [['Vazgeç'],['İndir','green',()=>{ prefetch(urls); }]]);
+};
+async function prefetch(urls){
+  let done=0, fail=0; const go = async () => { while(urls.length){ const u=urls.shift(); try{ const r = await fetch(u, {mode:'cors'}); if(!r.ok) fail++; }catch(e){ fail++; } done++; if(done%10===0) toast('İndiriliyor: '+done, 10000); } };
+  await Promise.all([go(),go(),go()]);
+  toast(fail ? `Bitti, ${fail} parça indirilemedi` : 'Bölge kaydedildi, artık çevrimdışı da görünür', 4000);
+}
+
+// ---------- acil durum ----------
+$('sosBtn').onclick = () => {
+  startWatch();
+  const show = () => {
+    const txt = me ? `Yardıma ihtiyacım var. Konumum: ${me[0].toFixed(5)}, ${me[1].toFixed(5)} (±${Math.round(meAcc)} m) https://maps.google.com/?q=${me[0].toFixed(5)},${me[1].toFixed(5)}` : '';
+    modal('Acil durum', `<p style="font-size:20px"><b>112</b> Acil Çağrı (jandarma, AFAD, ambulans, itfaiye tek numara)</p>
+      ${me?`<p>Konumunuz:<br><b style="font-size:20px">${me[0].toFixed(5)}, ${me[1].toFixed(5)}</b><br><small>Doğruluk ±${Math.round(meAcc)} m</small></p>`:'<p>Konum aranıyor... Açık alana çıkın.</p>'}
+      <p class="muted">Kaybolduysanız: olduğunuz yerde kalın, sıcak tutun, telefonu idareli kullanın. Görüldüğünüz açık bir yere geçin.</p>
+      <a class="big red opt" style="display:block;text-decoration:none" href="tel:112">112'yi ara</a>
+      ${me?`<a class="big opt" style="display:block;text-decoration:none" href="sms:?&body=${encodeURIComponent(txt)}">Konumumu SMS ile gönder</a>`:''}`,
+      me ? [['Kapat'],['Konumu kopyala','',()=>{ navigator.clipboard && navigator.clipboard.writeText(txt).then(()=>toast('Kopyalandı')).catch(()=>{}); }]] : [['Kapat']]);
+  };
+  if (me) show(); else { toast('Konum aranıyor...'); setTimeout(show, 2500); }
+};
+
+// ---------- yöre rehberi ----------
+const ilSec = $('ilSec');
+ilSec.innerHTML = '<option value="">İl seçin</option>' + Object.keys(ILLER).sort((a,b)=>a.localeCompare(b,'tr')).map(i=>`<option>${esc(i)}</option>`).join('');
+ilSec.value = load('il','');
+function renderBilgi(){
+  const il = ilSec.value; save('il', il);
+  if (!il){ $('bilgiOut').innerHTML = '<p class="muted">Bir il seçin veya "Bulunduğum yer" düğmesine basın. Yöresel yemekler, bitki örtüsü ve görülmeye değer yerler gösterilir.</p>' + Object.keys(BOLGELER).map(b=>`<button class="big opt" data-b="${esc(b)}">${esc(b)} Bölgesi</button>`).join(''); return; }
+  const [bol, lez] = ILLER[il]; showRegion(bol, il, lez);
+}
+function showRegion(bol, il, lez){
+  const B = BOLGELER[bol];
+  $('bilgiOut').innerHTML = `<h3>${il?esc(il)+' · ':''}${esc(bol)} Bölgesi</h3>
+    ${lez?`<div class="card"><h4>${esc(il)} denince akla gelen</h4><p style="margin:0">${esc(lez)}</p></div>`:''}
+    <div class="card"><h4>Yöresel yemekler</h4><ul>${B.yemek.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
+    <div class="card"><h4>Bitki örtüsü</h4><p style="margin:0">${esc(B.bitki)}</p></div>
+    <div class="card"><h4>Görülmeye değer yerler</h4><ul>${B.gorulecek.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
+    <div class="card"><h4>Kampçıya not</h4><p style="margin:0">${esc(B.ipucu)}</p></div>
+    <p class="muted">Yakındaki kamp alanları, oteller ve restoranlar için Harita sekmesinde "Bu bölgede ara"ya basın.</p>`;
+}
+ilSec.onchange = renderBilgi;
+$('bilgiOut').addEventListener('click', e => { const b = e.target.dataset.b; if(b) showRegion(b, '', ''); });
+$('btnWhere').onclick = async () => {
+  const c = me || [map.getCenter().lat, map.getCenter().lng];
+  toast('Yer bulunuyor...');
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${c[0]}&lon=${c[1]}&zoom=8&accept-language=tr`);
+    const j = await r.json(); const a = j.address||{};
+    const cand = [a.province, a.state, a.city, a.county].filter(Boolean).map(s=>s.replace(/ (İli|Province)$/,''));
+    const il = cand.find(s=>ILLER[s]);
+    if (il){ ilSec.value = il; renderBilgi(); toast(il); } else toast('Türkiye içinde bir il bulunamadı');
+  } catch(e){ toast('İnternet yok. İli listeden seçin.'); }
+};
+renderBilgi();
+
+// ---------- sahra (arazi) modu ----------
+let sahra = load('sahra', false), sahraPrevLayer = null;
+function setSahra(on, quiet){
+  sahra = on; save('sahra', on); document.body.classList.toggle('sahra', on); $('sahraBtn').setAttribute('aria-pressed', on);
+  document.querySelector('meta[name=theme-color]').content = on ? '#3b3a1e' : '#1f4d3a';
+  if (on){ if (layerName !== 'Doğa / Yükselti'){ sahraPrevLayer = layerName; setLayer('Doğa / Yükselti'); } startWatch(); startCompass(); keepAwake(); }
+  else if (sahraPrevLayer){ setLayer(sahraPrevLayer); sahraPrevLayer = null; }
+  if (!quiet) toast(on ? 'Sahra modu açık: büyük düğmeler, doğa haritası, ekran açık kalır. İnternetsiz de çalışır.' : 'Sahra modu kapandı', 4000);
+}
+$('sahraBtn').onclick = () => setSahra(!sahra);
+if (sahra) setSahra(true, true);
+
+// ---------- çevrimdışı çalışma ----------
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+caveUI();
+})();

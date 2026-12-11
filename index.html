@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>ALP TRAVEL</title>
+<meta name="theme-color" content="#1f4d3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ALP TRAVEL">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>ALP TRAVEL</h1>
+  <div class="hb"><button id="sahraBtn" class="sahra" aria-pressed="false">Sahra modu</button><button id="sosBtn" class="sos" aria-label="Acil durum">ACİL</button></div>
+</header>
+
+<main>
+  <!-- HARİTA -->
+  <section id="v-harita" class="view on">
+    <div id="map"></div>
+    <div class="cross" id="cross" hidden></div>
+    <div class="chips" id="chips"></div>
+    <div class="fabs">
+      <button class="fab" id="btnLayers" title="Harita türü">Katman</button>
+      <button class="fab" id="btnOffline" title="Çevrimdışı kaydet">İndir</button>
+      <button class="fab" id="btnPin" title="İşaret ekle">+ İşaret</button>
+      <button class="fab main" id="btnLocate" title="Konumum">Konumum</button>
+    </div>
+    <div class="rec-badge" id="recBadge" hidden>İz kaydediliyor · <span id="recBadgeTxt">0 m</span></div>
+    <div class="toast" id="toast" hidden></div>
+  </section>
+
+  <!-- İZ -->
+  <section id="v-iz" class="view">
+    <div class="pad">
+      <h2>İz bırak, kaybolma</h2>
+      <p class="muted">Ormanda, dağda veya sisli havada yürürken iz kaydını açın. Telefon gittiğiniz yolu harita üzerinde çizer. Dönerken "Geri dön" ile ok size başlangıç noktasını gösterir. İnternet gerekmez, GPS yeterlidir.</p>
+      <div class="stats">
+        <div><b id="stDist">0 m</b><span>Mesafe</span></div>
+        <div><b id="stTime">00:00</b><span>Süre</span></div>
+        <div><b id="stAcc">–</b><span>GPS doğruluğu</span></div>
+      </div>
+      <div class="row">
+        <button class="big green" id="btnRec">İz kaydını başlat</button>
+      </div>
+      <div class="row two">
+        <button class="big" id="btnBack">Geri dön</button>
+        <button class="big" id="btnMark">Buraya not bırak</button>
+      </div>
+      <div class="back" id="backBox" hidden>
+        <div class="arrow-wrap"><div class="arrow" id="arrow"></div></div>
+        <div class="back-txt">
+          <b id="backDist">–</b>
+          <span id="backHint">Başlangıç noktasına</span>
+          <small id="backComp"></small>
+        </div>
+        <button class="small" id="btnBackStop">Kapat</button>
+      </div>
+      <p class="warn">Önemli: Ekran kapanınca bazı telefonlar konumu durdurur. Uygulama kayıt sırasında ekranı açık tutmaya çalışır; yine de telefonu kilitlemeyin ve yanınızda yedek pil (powerbank) taşıyın.</p>
+      <h3>Kayıtlı izler</h3>
+      <ul class="list" id="trackList"></ul>
+    </div>
+  </section>
+
+  <!-- MAĞARA -->
+  <section id="v-magara" class="view">
+    <div class="pad">
+      <h2>Mağara modu</h2>
+      <p class="muted">Mağarada GPS çalışmaz. Bu mod adımlarınızı ve pusula yönünü kaydeder. Her dönemeçte "Dönemeç" düğmesine basın. Çıkarken telefon size ters sırayla "kaç adım, hangi yöne" gideceğinizi söyler.</p>
+      <div class="compass" id="compass">
+        <div class="needle" id="needle"></div>
+        <div class="cdeg" id="cdeg">–°</div>
+      </div>
+      <div class="stats">
+        <div><b id="cvSteps">0</b><span>Bu bölümde adım</span></div>
+        <div><b id="cvSegs">0</b><span>Dönemeç</span></div>
+        <div><b id="cvTotal">0</b><span>Toplam adım</span></div>
+      </div>
+      <div class="row two">
+        <button class="big green" id="btnCave">Mağara kaydını başlat</button>
+        <button class="big" id="btnStep">+1 adım (elle)</button>
+      </div>
+      <div class="row two">
+        <button class="big" id="btnTurn">Dönemeç</button>
+        <button class="big" id="btnCaveNote">Not ekle</button>
+      </div>
+      <canvas id="caveCanvas" width="600" height="360"></canvas>
+      <h3>Çıkış yolu</h3>
+      <ol class="list ret" id="caveReturn"><li class="muted">Henüz kayıt yok.</li></ol>
+      <p class="warn">Telefona tek başına güvenmeyin. Mağaraya girmeden önce birine nereye gittiğinizi söyleyin, en az iki ışık kaynağı taşıyın, dönemeçlere tebeşirle ok veya reflektörlü bant bırakın ve dönerken onları toplayın.</p>
+    </div>
+  </section>
+
+  <!-- BİLGİ -->
+  <section id="v-bilgi" class="view">
+    <div class="pad">
+      <h2>Yöre rehberi</h2>
+      <div class="row two">
+        <select id="ilSec"></select>
+        <button class="big" id="btnWhere">Bulunduğum yer</button>
+      </div>
+      <div id="bilgiOut"></div>
+    </div>
+  </section>
+
+  <!-- İŞARETLERİM -->
+  <section id="v-isaret" class="view">
+    <div class="pad">
+      <h2>İşaretlerim</h2>
+      <p class="muted">Haritada "+ İşaret" ile kaydettiğiniz yerler. Dosya olarak dışa aktarıp ailenize, arkadaşlarınıza gönderebilirsiniz.</p>
+      <div class="row two">
+        <button class="big" id="btnExport">Dışa aktar (dosya)</button>
+        <label class="big filebtn">İçe aktar<input type="file" id="fileImport" accept=".json,.gpx,application/json"></label>
+      </div>
+      <ul class="list" id="pinList"></ul>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-v="harita" class="on">Harita</button>
+  <button data-v="iz">İz</button>
+  <button data-v="magara">Mağara</button>
+  <button data-v="bilgi">Yöre</button>
+  <button data-v="isaret">İşaretler</button>
+</nav>
+
+<!-- Pencere -->
+<div class="modal" id="modal" hidden>
+  <div class="sheet">
+    <h3 id="mTitle"></h3>
+    <div id="mBody"></div>
+    <div class="row two" id="mBtns"></div>
+  </div>
+</div>
+
+<script src="lib/leaflet.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
