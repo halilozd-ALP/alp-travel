@@ -56,7 +56,9 @@ setLayer(layerName);
 // il sınırları ve il adları
 let ilOn = load('ilOn', true), ilLayer = null;
 const ilNames = L.layerGroup();
-fetch('iller.json').then(r=>r.json()).then(g=>{
+let ilGeo = null;
+const ilGeoP = fetch('iller.json').then(r=>r.json()).then(g=>{ ilGeo = g; return g; });
+ilGeoP.then(g=>{
   ilLayer = L.geoJSON(g, {interactive:true, style:{color:'#b23c17', weight:1.6, opacity:.8, fill:true, fillOpacity:0, dashArray:'5 4'},
     onEachFeature:(f, l)=>{
       const ad = f.properties.ad, c = l.getBounds().getCenter();
@@ -78,12 +80,18 @@ $('mBody').addEventListener('click', e => { const d=e.target.dataset||{}; if(d.l
 // ---------- konum ----------
 let me = null, meAcc = 0, meMarker = null, meCircle = null, watchId = null, follow = false;
 const meIcon = L.divIcon({className:'', html:'<div class="me-dot"></div>', iconSize:[18,18], iconAnchor:[9,9]});
+let geoDenied = false;
 function startWatch(){
   if (watchId!==null) return true;
+  geoDenied = false;
   if (!navigator.geolocation){ toast('Bu cihazda konum yok'); return false; }
-  watchId = navigator.geolocation.watchPosition(onPos, err => {
-    toast(err.code===1 ? 'Konum izni verilmedi. Telefon ayarlarından tarayıcıya konum izni verin.' : 'Konum alınamıyor, açık bir alana çıkın', 4000);
-  }, {enableHighAccuracy:true, maximumAge:2000, timeout:30000});
+  const onErr = err => {
+    if (err.code===1){ geoDenied = true; if(watchId!==null){ navigator.geolocation.clearWatch(watchId); watchId=null; } toast('Konum izni yok. iPhone: Ayarlar > Gizlilik > Konum Servisleri > Safari: "Uygulamayı Kullanırken". Android: Ayarlar > Uygulamalar > Chrome > İzinler > Konum: İzin ver. Sonra uygulamayı yeniden açın.', 9000); }
+    else if (!me) toast('Konum aranıyor... Açık bir alana çıkın veya telefonun konum (GPS) ayarının açık olduğunu kontrol edin.', 5000);
+  };
+  // önce hızlı (yaklaşık) konum, sonra GPS ile hassas konum
+  navigator.geolocation.getCurrentPosition(p => { if (!me) onPos(p); }, ()=>{}, {enableHighAccuracy:false, maximumAge:120000, timeout:10000});
+  watchId = navigator.geolocation.watchPosition(onPos, onErr, {enableHighAccuracy:true, maximumAge:2000, timeout:30000});
   return true;
 }
 function onPos(p){
@@ -552,17 +560,28 @@ function showRegion(bol, il, lez){
 }
 ilSec.onchange = renderBilgi;
 $('bilgiOut').addEventListener('click', e => { const b = e.target.dataset.b; if(b) showRegion(b, '', ''); });
+// nokta hangi ilin içinde? (internetsiz, il sınırlarından)
+function inRing(pt, ring){ let x=pt[1], y=pt[0], inside=false; for(let i=0,j=ring.length-1;i<ring.length;j=i++){ const xi=ring[i][0], yi=ring[i][1], xj=ring[j][0], yj=ring[j][1]; if(((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) inside=!inside; } return inside; }
+function findIl(pt){
+  if (!ilGeo) return null;
+  for (const f of ilGeo.features){
+    const polys = f.geometry.type==='Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+    for (const poly of polys){ if (inRing(pt, poly[0]) && !poly.slice(1).some(h=>inRing(pt,h))) return f.properties.ad; }
+  }
+  return null;
+}
+function waitPos(ms){ return new Promise(res => { if (me) return res(me); startWatch(); const t0=Date.now(); const iv=setInterval(()=>{ if(me || geoDenied || Date.now()-t0>ms){ clearInterval(iv); res(me); } }, 300); }); }
 $('btnWhere').onclick = async () => {
-  const c = me || [map.getCenter().lat, map.getCenter().lng];
-  toast('Yer bulunuyor...');
-  try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${c[0]}&lon=${c[1]}&zoom=8&accept-language=tr`);
-    const j = await r.json(); const a = j.address||{};
-    const cand = [a.province, a.state, a.city, a.county].filter(Boolean).map(s=>s.replace(/ (İli|Province)$/,''));
-    const il = cand.find(s=>ILLER[s]);
-    if (il){ ilSec.value = il; renderBilgi(); toast(il); } else toast('Türkiye içinde bir il bulunamadı');
-  } catch(e){ toast('İnternet yok. İli listeden seçin.'); }
+  toast('Konumunuz alınıyor...', 15000);
+  await ilGeoP.catch(()=>{});
+  const pos = await waitPos(15000);
+  let c = pos, fromMap = false;
+  if (!c){ c = [map.getCenter().lat, map.getCenter().lng]; fromMap = true; }
+  const il = findIl(c);
+  if (il && ILLER[il]){ ilSec.value = il; renderBilgi(); toast(fromMap ? (geoDenied ? 'Konum izni verilmemiş. Şimdilik haritanın ortasındaki il gösteriliyor: '+il+'. İzin için: iPhone Ayarlar > Gizlilik > Konum Servisleri; Android Chrome > Site ayarları > Konum.' : 'Konum alınamadı, haritanın ortasındaki il gösteriliyor: '+il) : 'Bulunduğunuz il: '+il, fromMap ? 8000 : 4000); }
+  else toast(fromMap ? 'Konum alınamadı. Telefon ayarlarından konumu açın ve tarayıcıya izin verin, ya da ili listeden seçin.' : 'Türkiye sınırları içinde değilsiniz gibi görünüyor. İli listeden seçin.', 6000);
 };
+
 renderBilgi();
 
 // ---------- sahra (arazi) modu ----------
