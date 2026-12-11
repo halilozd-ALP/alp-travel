@@ -149,8 +149,10 @@ $('chips').addEventListener('click', e => {
   const id=b.dataset.c; if(!id) return;
   catOn = catOn.includes(id) ? catOn.filter(x=>x!==id) : catOn.concat(id); save('cats',catOn); renderChips();
   CATS.forEach(c => { if(catOn.includes(c.id)) map.addLayer(catLayers[c.id]); else map.removeLayer(catLayers[c.id]); });
+  drawStatic();
 });
 CATS.forEach(c => { if(!catOn.includes(c.id)) map.removeLayer(catLayers[c.id]); });
+setTimeout(drawStatic, 300);
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 let searching = false;
 async function askOverpass(q){
@@ -169,10 +171,49 @@ async function askOverpass(q){
 let placeCache = load('placeCache', {});
 function cacheKey(ids, c){ return ids.join(',')+'@'+(Math.round(c.lat*20)/20).toFixed(2)+','+(Math.round(c.lng*20)/20).toFixed(2); }
 function cachePut(k, els){ placeCache[k] = {t:Date.now(), els}; const ks = Object.keys(placeCache).sort((a,b)=>placeCache[b].t-placeCache[a].t); ks.slice(25).forEach(x=>delete placeCache[x]); save('placeCache', placeCache); }
+function makePoi(c, ll, t){
+  const avNot = c.id==='avlak' ? (t.boundary==='national_park' ? 'Milli park: avlanmak yasaktır' : t.leisure==='hunting_stand' ? 'Avcı kulesi' : (/[Aa]vla[kğ]/.test(t.name||'')||t.boundary==='hunting') ? 'Avlak: avlanma izin ve kurallara bağlıdır' : 'Koruma alanı: avlanmak yasak olabilir') : '';
+  const name = t['name:tr'] || t.name || (c.id==='avlak' ? avNot : null) || (c.id==='gol' ? ({reservoir:'Baraj gölü',pond:'Gölet',lake:'Göl',lagoon:'Lagün'}[t.water] || (t.waterway==='dam'?'Baraj':t.landuse==='reservoir'?'Baraj gölü':'Su birikintisi')) : c.ad);
+  const extra = [avNot, t.description, t.opening_hours && ('Açık: '+t.opening_hours), t.phone && ('Tel: '+t.phone), t.website, t.fee==='no'&&'Ücretsiz', t.drinking_water==='yes'&&'İçme suyu var', t.toilets==='yes'&&'Tuvalet var'].filter(Boolean).map(esc).join('<br>');
+  return L.marker(ll, {icon:poiIcon(c.id, c.renk)}).bindPopup(
+    `<b>${esc(name)}</b><br><small>${esc(c.ad)}</small>${extra?'<br>'+extra:''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Yol tarifi</a><button data-save="${ll[0]},${ll[1]}" data-name="${esc(name)}" data-tip="${({kamp:'kamp',restoran:'yemek',otel:'otel',tarih:'tarih',su:'su',gol:'gol'})[c.id]||'yer'}">İşaretlerime ekle</button></div>`);
+}
+
+// ---------- hazır veri (uygulamayla gelen Türkiye geneli liste: anında görünür, internetsiz çalışır) ----------
+const STATIC = {}; // id -> dizi veya null(yok)
+const staticLoading = {};
+function loadStatic(id){
+  if (id in STATIC) return Promise.resolve(STATIC[id]);
+  if (staticLoading[id]) return staticLoading[id];
+  return staticLoading[id] = fetch('veri/'+id+'.json').then(r => r.ok ? r.json() : null).catch(()=>null).then(d => { STATIC[id] = Array.isArray(d) && d.length ? d : null; return STATIC[id]; });
+}
+function rowTags(r){ const t = {name:r[2]}; if (r[3]){ const [k,v] = r[3].split('='); t[k]=v; } const x = r[4]||{}; if(x.tel) t.phone=x.tel; if(x.web) t.website=x.web; if(x.saat) t.opening_hours=x.saat; if(x.ucret) t.fee=x.ucret; if(x.su) t.drinking_water=x.su; if(x.wc) t.toilets=x.wc; return t; }
+function lowerIdx(arr, lat){ let lo=0, hi=arr.length; while(lo<hi){ const m=(lo+hi)>>1; if(arr[m][0]<lat) lo=m+1; else hi=m; } return lo; }
+let staticDrawT;
+function drawStatic(){
+  clearTimeout(staticDrawT);
+  staticDrawT = setTimeout(async () => {
+    const z = map.getZoom(), b = map.getBounds().pad(0.15), c0 = map.getCenter();
+    for (const c of CATS){
+      if (!catOn.includes(c.id)) continue;
+      const d = await loadStatic(c.id); if (!d) continue;
+      catLayers[c.id].clearLayers();
+      if (z < 8) continue;
+      const out = [];
+      for (let i = lowerIdx(d, b.getSouth()); i < d.length && d[i][0] <= b.getNorth(); i++){ const r = d[i]; if (r[1] >= b.getWest() && r[1] <= b.getEast()) out.push(r); }
+      if (out.length > 350){ out.sort((p,q)=>((p[0]-c0.lat)**2+(p[1]-c0.lng)**2)-((q[0]-c0.lat)**2+(q[1]-c0.lng)**2)); out.length = 350; }
+      out.forEach(r => makePoi(c, [r[0],r[1]], rowTags(r)).addTo(catLayers[c.id]));
+    }
+  }, 250);
+}
+map.on('moveend', drawStatic);
 async function searchPlaces(){
   if (searching) return;
   if (map.getZoom() < 10){ toast('Aramak için haritayı biraz daha yakınlaştırın (bir ilçe büyüklüğüne)'); return; }
-  const act = CATS.filter(c=>catOn.includes(c.id)); if(!act.length){ toast('Önce bir kategori seçin'); return; }
+  const on = CATS.filter(c=>catOn.includes(c.id)); if(!on.length){ toast('Önce bir kategori seçin'); return; }
+  await Promise.all(on.map(c=>loadStatic(c.id)));
+  const act = on.filter(c=>!STATIC[c.id]);
+  if (!act.length){ drawStatic(); toast('Seçili yerler haritada gösteriliyor'); return; }
   // arama alanı: ekranın ortası çevresinde yaklaşık 15 km
   const b = map.getBounds(), c0 = map.getCenter(), H = 0.07, W = 0.09;
   const bb = [Math.max(b.getSouth(), c0.lat-H), Math.max(b.getWest(), c0.lng-W), Math.min(b.getNorth(), c0.lat+H), Math.min(b.getEast(), c0.lng+W)].map(x=>x.toFixed(3)).join(',');
@@ -193,12 +234,7 @@ async function searchPlaces(){
   data.elements.forEach(el => {
     const t = el.tags||{}, ll = el.lat!=null ? [el.lat,el.lon] : (el.center ? [el.center.lat, el.center.lon] : null); if(!ll) return;
     const c = act.find(c => matches(c.id, t)); if(!c) return;
-    const avNot = c.id==='avlak' ? (t.boundary==='national_park' ? 'Milli park: avlanmak yasaktır' : t.leisure==='hunting_stand' ? 'Avcı kulesi' : (/[Aa]vla[kğ]/.test(t.name||'')||t.boundary==='hunting') ? 'Avlak: avlanma izin ve kurallara bağlıdır' : 'Koruma alanı: avlanmak yasak olabilir') : '';
-    const name = t['name:tr'] || t.name || (c.id==='avlak' ? avNot : null) || (c.id==='gol' ? ({reservoir:'Baraj gölü',pond:'Gölet',lake:'Göl',lagoon:'Lagün'}[t.water] || (t.waterway==='dam'?'Baraj':t.landuse==='reservoir'?'Baraj gölü':'Su birikintisi')) : c.ad);
-    const extra = [avNot, t.description, t.opening_hours && ('Açık: '+t.opening_hours), t.phone && ('Tel: '+t.phone), t.website, t.fee==='no'&&'Ücretsiz', t.drinking_water==='yes'&&'İçme suyu var', t.toilets==='yes'&&'Tuvalet var'].filter(Boolean).map(esc).join('<br>');
-    L.marker(ll, {icon:poiIcon(c.id, c.renk)}).bindPopup(
-      `<b>${esc(name)}</b><br><small>${esc(c.ad)}</small>${extra?'<br>'+extra:''}<div class="pop-a"><a href="https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Yol tarifi</a><button data-save="${ll[0]},${ll[1]}" data-name="${esc(name)}" data-tip="${({kamp:'kamp',restoran:'yemek',otel:'otel',tarih:'tarih',su:'su',gol:'gol'})[c.id]||'yer'}">İşaretlerime ekle</button></div>`
-    ).addTo(catLayers[c.id]); n++;
+    makePoi(c, ll, t).addTo(catLayers[c.id]); n++;
   });
   toast(n ? n+' yer bulundu' : 'Bu bölgede kayıtlı yer bulunamadı');
 }
