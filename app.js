@@ -105,19 +105,34 @@ $('chips').addEventListener('click', e => {
   if (catOn.includes(id) && map.getZoom()>=10) searchPlaces();
 });
 CATS.forEach(c => { if(!catOn.includes(c.id)) map.removeLayer(catLayers[c.id]); });
-const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 let searching = false;
+async function askOverpass(q){
+  let last = '';
+  for (const u of OVERPASS){
+    const ac = new AbortController(), tm = setTimeout(()=>ac.abort(), 30000);
+    try {
+      const r = await fetch(u, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ac.signal});
+      clearTimeout(tm);
+      if (r.ok){ const j = await r.json(); if (j && Array.isArray(j.elements)) return {data:j}; last='bozuk yanıt'; }
+      else last = 'kod '+r.status;
+    } catch(e){ clearTimeout(tm); last = e.name==='AbortError' ? 'zaman aşımı' : 'bağlantı hatası'; }
+  }
+  return {err:last};
+}
 async function searchPlaces(){
   if (searching) return;
   if (map.getZoom() < 10){ toast('Aramak için haritayı biraz daha yakınlaştırın (bir ilçe büyüklüğüne)'); return; }
   const act = CATS.filter(c=>catOn.includes(c.id)); if(!act.length){ toast('Önce bir kategori seçin'); return; }
-  const b = map.getBounds(), bb = [b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(4)).join(',');
-  const q = `[out:json][timeout:25];(${act.map(c=>c.q.map(s=>s+'('+bb+');').join('')).join('')});out center 400;`;
-  searching = true; toast('Yerler aranıyor...', 20000);
-  let data = null;
-  for (const u of OVERPASS){ try { const r = await fetch(u, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}}); if(r.ok){ data = await r.json(); break; } } catch(e){} }
+  if (navigator.onLine === false){ toast('Telefon internete bağlı değil. Yer arama için internet gerekir; haritadaki işaretleriniz ve iz kaydı internetsiz çalışır.', 5000); return; }
+  // arama alanını ekranın ortası çevresinde en fazla ~25 km ile sınırla (sunucu yorulmasın)
+  const b = map.getBounds(), c0 = map.getCenter(), H = 0.12, W = 0.16;
+  const bb = [Math.max(b.getSouth(), c0.lat-H), Math.max(b.getWest(), c0.lng-W), Math.min(b.getNorth(), c0.lat+H), Math.min(b.getEast(), c0.lng+W)].map(x=>x.toFixed(4)).join(',');
+  const q = `[out:json][timeout:25];(${act.map(c=>c.q.map(s=>s+'('+bb+');').join('')).join('')});out center 300;`;
+  searching = true; toast('Yerler aranıyor...', 60000);
+  const res = await askOverpass(q), data = res.data;
   searching = false;
-  if (!data){ toast('İnternet yok veya sunucu yoğun. Biraz sonra tekrar deneyin.', 4000); return; }
+  if (!data){ toast('Yer sunucusu şu an cevap vermedi ('+res.err+'). Bir dakika sonra tekrar deneyin veya daha az kategori seçin.', 6000); return; }
   act.forEach(c=>catLayers[c.id].clearLayers());
   let n = 0;
   data.elements.forEach(el => {
