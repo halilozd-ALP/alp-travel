@@ -549,7 +549,7 @@ function showRegion(bol, il, lez){
     <div class="card"><h4>Bitki örtüsü</h4><p style="margin:0">${esc(B.bitki)}</p></div>
     <div class="card"><h4>Dikkat edilmesi gereken hayvanlar</h4><ul>${HY.h.map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="muted" style="margin:8px 0 0">${esc(HAYVAN_GENEL)}</p></div>
     <div class="card"><h4>Tatlı su balıkçılığı</h4>
-      <p style="margin:0 0 6px"><b>Nerede:</b> ${esc(BL.yer)}</p>
+      ${il && IL_BALIK[il] ? `<p style="margin:0 0 6px"><b>${esc(il)} suları:</b> ${esc(IL_BALIK[il])}</p>` : ''}<p style="margin:0 0 6px"><b>Bölgede nerede:</b> ${esc(BL.yer)}</p>
       <p style="margin:0 0 4px"><b>Balık türleri</b></p><ul>${BL.tur.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
       <p style="margin:8px 0 4px"><b>Avlanma şekilleri</b></p><ul>${BL.yontem.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
       <p style="margin:8px 0 4px"><b>Kullanılan yemler</b></p><ul>${BL.yem.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>

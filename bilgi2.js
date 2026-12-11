@@ -98,31 +98,42 @@ window.HAYVAN_GENEL = "Yiyecekleri kapalı kapta ve çadırdan uzakta tutun. Ay�
 // Bölgesel tatlı su balıkçılığı
 window.BOLGE_BALIK = {
   "Marmara":{yer:"Sapanca, İznik, Uluabat ve Manyas gölleri; Istranca dereleri; barajlar",
-    tur:["Sazan","Turna","Kızılkanat","Yayın","Sudak (bazı göllerde)","Dere alabalığı (Istranca dereleri)"],
+    tur:["Sazan ve İsrail sazanı (aynalı sazan)","Turna","Kadife","Kızılkanat","Yayın","Sudak (bazı göllerde)","Gümüş balığı","Dere alabalığı (Istranca dereleri)"],
     yontem:["Dip oltası (sazan için)","Şamandıralı olta (kızılkanat, küçük sazan)","Spin, yani kaşık ve silikon yemle atıp sarma (turna, sudak)"],
     yem:["Sazan: haşlanmış mısır, hamur yemi, boilie","Kızılkanat: ekmek içi, kurtçuk, solucan","Turna ve sudak: kaşık, maket balık, silikon yem"]},
   "Ege":{yer:"Gediz ve Büyük Menderes nehirleri, Bafa Gölü, Marmara Gölü (Manisa), Kemer ve Adıgüzel barajları",
-    tur:["Sazan","Yayın","Sudak","Tatlı su kefali","Levrek ve kefal (Bafa Gölü gibi denize bağlı göllerde)"],
+    tur:["Sazan ve İsrail sazanı","Yayın","Sudak","Kadife","Tatlı su kefali","Levrek ve kefal (Bafa Gölü gibi denize bağlı göllerde)"],
     yontem:["Dip oltası","Şamandıralı olta","Spin (sudak ve levrek)"],
     yem:["Sazan: mısır, hamur, patates","Yayın: canlı küçük balık, sülük, tavuk ciğeri","Kefal: ekmek hamuru","Sudak: silikon yem, maket balık"]},
   "Akdeniz":{yer:"Eğirdir ve Kovada gölleri, Köprüçay ve Manavgat çayı, Seyhan ve Ceyhan nehirleri, barajlar",
-    tur:["Sudak (Eğirdir)","Sazan","Yayın","Kefal","Alabalık (soğuk dağ dereleri)"],
+    tur:["Sudak (Eğirdir)","Sazan ve İsrail sazanı","Gümüş balığı (Eğirdir ve barajlar)","Kadife","Yayın","Kefal","Alabalık (soğuk dağ dereleri)"],
     yontem:["Spin (sudak, alabalık)","Dip oltası (sazan, yayın)","Şamandıralı olta"],
     yem:["Sudak: silikon yem, kaşık","Alabalık: küçük kaşık, solucan, çekirge","Sazan: mısır, hamur","Yayın: canlı yem, ciğer"]},
-  "İç Anadolu":{yer:"Beyşehir Gölü, Hirfanlı, Kesikköprü, Sarıyar ve Kapulukaya barajları, Kızılırmak ve Sakarya nehirleri",
-    tur:["Sazan","Sudak","Yayın","Kızılkanat","Tatlı su kefali","Gökçe balığı"],
-    yontem:["Dip oltası (barajlarda en yaygın yöntem)","Spin (sudak)","Şamandıralı olta"],
-    yem:["Sazan: mısır, hamur yemi, nohut","Sudak: silikon yem, maket balık","Yayın: canlı yem, sülük","Kızılkanat: ekmek, kurtçuk"]},
+  "İç Anadolu":{yer:"Sarıyar, Hirfanlı, Kesikköprü, Kapulukaya, Kurtboğazı ve Çamlıdere barajları, Beyşehir Gölü, Kızılırmak ve Sakarya nehirleri",
+    tur:["Sazan ve İsrail sazanı (aynalı sazan)","Turna","Sudak (yörede tatlı su levreği de denir)","Yayın","Kadife","Kasma","Gümüş balığı","Kızılkanat","Tatlı su kefali","Gökçe balığı"],
+    yontem:["Dip oltası (sazan, İsrail sazanı, kadife; barajlarda en yaygın yöntem)","Spin, yani kaşık, maket balık ve silikon yemle atıp sarma (turna, sudak)","Şamandıralı olta (kadife, kasma, kızılkanat)","İnce misina ve küçük iğneli çok iğneli takım (gümüş balığı)"],
+    yem:["Sazan ve İsrail sazanı: haşlanmış mısır, hamur yemi, nohut, boilie","Turna: kaşık, maket balık, büyük silikon yem; canlı küçük balık","Sudak: silikon yem, maket balık, gece ve sabah erken daha iyi","Kadife: solucan, kurtçuk, mısır; sazlık kenarlarında sabah erken","Kasma: solucan, çekirge, hamur; akarsu ve baraj girişlerinde","Gümüş balığı: kurtçuk, küçük ekmek hamuru; sürüler kıyıya yakın dolaşır","Yayın: canlı yem, sülük, tavuk ciğeri"]},
   "Karadeniz":{yer:"Fırtına, Çoruh ve Macahel dereleri; Kızılırmak ve Yeşilırmak deltaları; dağ gölleri",
     tur:["Kırmızı benekli dere alabalığı","Sazan","Yayın","Tatlı su kefali"],
     yontem:["Spin (alabalık için küçük kaşık ve maket balık)","Sinekle balıkçılık (fly fishing)","Dip oltası (delta ve barajlarda sazan)"],
     yem:["Alabalık: küçük kaşık, solucan, çekirge, yapay sinek","Sazan: mısır, hamur","Yayın: canlı yem"]},
   "Doğu Anadolu":{yer:"Van Gölü havzası, Çıldır Gölü, Keban ve Karakaya barajları, Munzur ve dağ dereleri",
-    tur:["İnci kefali (Van Gölü; göç döneminde avı yasaktır)","Sazan","Sudak","Yayın","Alabalık (Munzur ve dağ dereleri)","Siraz"],
+    tur:["İnci kefali (Van Gölü; göç döneminde avı yasaktır)","Sazan ve İsrail sazanı","Sudak","Yayın","Kasma ve siraz","Gümüş balığı (Keban ve Karakaya)","Alabalık (Munzur ve dağ dereleri)"],
     yontem:["Dip oltası (barajlarda)","Spin (alabalık, sudak)","Buz üstünde delik açarak olta (Çıldır Gölü, kışın; buz kalınlığını mutlaka kontrol edin)"],
     yem:["Sazan: mısır, hamur","Alabalık: kaşık, solucan","Buz balıkçılığı: kurtçuk, küçük solucan"]},
   "Güneydoğu Anadolu":{yer:"Fırat ve Dicle nehirleri, Atatürk, Birecik ve Karkamış barajları",
-    tur:["Şabut","Yayın","Sazan","Bıyıklı balık","Aynalı sazan"],
+    tur:["Şabut","Yayın","Sazan ve İsrail sazanı (aynalı sazan)","Bıyıklı balık","Kasma"],
     yontem:["Dip oltası (nehir ve barajlarda)","Spin (şabut için maket balık)","Şamandıralı olta"],
     yem:["Şabut: maket balık, kaşık, kurbağa ve çekirge gibi doğal yemler","Yayın: canlı balık, ciğer","Sazan: mısır, hamur"]}
+};
+
+// Bazı iller için yerel balık suları (kullanıcı bilgisiyle genişletilebilir)
+window.IL_BALIK = {
+  "Ankara":"Sarıyar, Kesikköprü, Hirfanlı (kısmen), Kurtboğazı, Çamlıdere ve Kapulukaya barajları ile Kızılırmak ve Sakarya kolları. Turna, sazan, İsrail sazanı, sudak (tatlı su levreği), kadife, kasma ve gümüş balığı bol bulunur. İçme suyu barajlarında (Kurtboğazı, Çamlıdere gibi) avlanma yasak veya izne bağlı olabilir; gitmeden önce kontrol edin.",
+  "Isparta":"Eğirdir Gölü ve Kovada Gölü: sudak, sazan, gümüş balığı, kadife.",
+  "Konya":"Beyşehir Gölü: sazan, sudak, kadife, gümüş balığı. Gölün bir kısmı milli park içindedir.",
+  "Kırıkkale":"Kapulukaya Barajı ve Kızılırmak: sazan, sudak, turna, yayın, kasma.",
+  "Kırşehir":"Hirfanlı Barajı: sazan, sudak, turna, yayın, kadife.",
+  "Elazığ":"Keban Barajı ve Hazar Gölü: sazan, sudak, siraz, gümüş balığı.",
+  "Ardahan":"Çıldır Gölü: sazan, kışın buz üstü balıkçılık."
 };
