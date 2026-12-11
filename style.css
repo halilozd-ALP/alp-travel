@@ -1,3 +1,4 @@
+@font-face{font-family:"Imza";src:url(lib/imza.woff2) format("woff2");font-display:swap}
 :root{
   --g:#1f4d3a;--g2:#2e6b4f;--ac:#e8742a;--bg:#f4f1ea;--card:#fff;--ink:#1d2420;--mut:#5b665f;--line:#ddd6c8;--red:#c62828;
   --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
@@ -126,3 +127,15 @@ body.sahra #map{filter:brightness(.85) contrast(1.15)}
 .sheet textarea{font-family:inherit}
 .il-ad{font-size:12px;font-weight:700;color:#7a2a10;text-align:center;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:nowrap;pointer-events:none}
 .card a{color:var(--g2);font-weight:600}
+.brand{display:flex;flex-direction:column;line-height:1.1}
+.brand small{font-size:11px;opacity:.9;letter-spacing:.2px}
+.brand small b{font-family:"Imza",cursive;font-weight:400;font-size:16px;color:#f3d28a}
+.sign{text-align:center;color:var(--mut);font-size:13px;font-style:italic;margin:28px 0 8px}
+#splash{position:fixed;inset:0;z-index:5000;background:#1f4d3a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;transition:opacity .5s}
+#splash img{width:120px;height:120px;border-radius:26px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#splash h2{font-size:32px;margin:14px 0 0;letter-spacing:1px}
+#splash p{margin:0;opacity:.85}
+#splash .imza{position:absolute;bottom:calc(40px + var(--safe-b));text-align:center;font-size:13px;opacity:.85}
+#splash .imza span{font-family:"Imza","Snell Roundhand",cursive;font-size:36px;opacity:1;color:#f3d28a}
+#splash.gone{opacity:0;pointer-events:none}
+@media (prefers-reduced-motion:reduce){#splash{transition:none}}

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>ALP TRAVEL</title>
+<meta name="author" content="Halil Özdemir">
 <meta name="theme-color" content="#1f4d3a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,8 +16,9 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash"><img src="icon-512.png" alt=""><h2>ALP TRAVEL</h2><p>Türkiye kamp ve gezi rehberi</p><div class="imza">Tasarım<br><span>Halil Özdemir</span></div></div>
 <header class="top">
-  <h1>ALP TRAVEL</h1>
+  <div class="brand"><h1>ALP TRAVEL</h1><small>Tasarım: <b>Halil Özdemir</b></small></div>
   <div class="hb"><button id="sahraBtn" class="sahra" aria-pressed="false">Sahra modu</button><button id="sosBtn" class="sos" aria-label="Acil durum">ACİL</button></div>
 </header>
 
@@ -106,6 +108,7 @@
         <button class="big" id="btnWhere">Bulunduğum yer</button>
       </div>
       <div id="bilgiOut"></div>
+      <p class="sign">ALP TRAVEL · Tasarım: Halil Özdemir</p>
     </div>
   </section>
 
@@ -119,6 +122,7 @@
         <label class="big filebtn">İçe aktar<input type="file" id="fileImport" accept=".json,.gpx,application/json"></label>
       </div>
       <ul class="list" id="pinList"></ul>
+      <p class="sign">ALP TRAVEL · Tasarım: Halil Özdemir</p>
     </div>
   </section>
 </main>

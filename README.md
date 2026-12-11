@@ -1,5 +1,7 @@
 # ALP TRAVEL
 
+**Tasarım: Halil Özdemir**
+
 Türkiye için ücretsiz kamp ve gezi uygulaması: harita, kamp alanları, tarihi yerler, oteller, restoranlar, yöresel yemekler, bitki örtüsü, kaybolmaya karşı iz kaydı, mağara modu ve sahra modu.
 
 ## Telefona kurulum
@@ -15,3 +17,4 @@ Türkiye için ücretsiz kamp ve gezi uygulaması: harita, kamp alanları, tarih
 - [OpenStreetMap](https://www.openstreetmap.org) haritası ve yer verileri (Overpass, Nominatim)
 - [OpenTopoMap](https://opentopomap.org) doğa/yükselti haritası
 - [tr-geojson](https://github.com/cihadturhan/tr-geojson) il sınırları
+- [Great Vibes](https://github.com/fontsource/font-files) imza yazı tipi (OFL)

@@ -1,7 +1,7 @@
 {
   "name": "ALP TRAVEL",
   "short_name": "ALP TRAVEL",
-  "description": "Türkiye kamp, gezi ve kaybolmaya karşı iz uygulaması",
+  "description": "Türkiye kamp, gezi ve kaybolmaya karşı iz uygulaması. Tasarım: Halil Özdemir",
   "lang": "tr",
   "start_url": "./",
   "scope": "./",
